@@ -1180,7 +1180,8 @@ function renderPerformance(){
         ["Favorite / underdog",d.sideType||[]],
         ["Home / away side",d.venueSide||[]],
         ["Matchup level",d.matchupType||[]],
-        ["Closing-line value",d.clvDirection||[]]
+        ["Closing-line value",d.clvDirection||[]],
+        ...["3_TO_4_4","4_5_TO_5_9","6_TO_7_9","8_PLUS","UNDER_3","UNKNOWN"].map((key,i)=>[["3.0–4.4","4.5–5.9","6.0–7.9","8.0+","Under 3","Unknown edge"][i]+" • venue / side",(d.edgeVenueSide||[]).filter(x=>String(x.key).split(" / ")[0]===key).map(x=>({...x,label:String(x.key).split(" / ").slice(1).join(" ").toLowerCase()}))]).filter(x=>x[1].length)
       ];
       diagEl.innerHTML=sections.map(([title,rows])=>`
         <section class="diagnostic-group">
