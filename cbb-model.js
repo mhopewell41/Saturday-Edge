@@ -69,9 +69,25 @@ function build(rows,boxes,now=new Date()){
   for(const g of games){if(g.status!=="scheduled"||Date.parse(g.tip)<=+new Date(now)||Date.parse(g.tip)>+new Date(now)+4*DAY)continue;const p=projected(g,m);forecasts.push({id:g.id,awayName:g.awayName,homeName:g.homeName,tip:g.tip,neutral:g.neutral,projection:p});}
   return {version:VERSION,generatedAt:new Date(now).toISOString(),asOf,season:ss,source:"CollegeBasketballData.com",trainingGames:m.score?.n||0,possGames:m.poss?.n||0,backtest:backtest(games,asOf),forecasts};
 }
+// Explicit cross-provider aliases confirmed against the live slate. Never
+// expand every "St" to State (it also means Saint); aliases do not fuzzy-match.
+const TEAM_ALIASES=new Map([
+  ["east tennessee state","east tennessee state"],
+  ["east tennessee st buccaneers","east tennessee state"],
+  ["east tennessee state buccaneers","east tennessee state"],
+  ["east tennessee st","east tennessee state"],
+  ["etsu","east tennessee state"],
+  ["etsu buccaneers","east tennessee state"],
+  ["mercer","mercer"],
+  ["mercer bears","mercer"],
+  ["duke","duke"],
+  ["duke blue devils","duke"],
+  ["georgia tech","georgia tech"],
+  ["georgia tech yellow jackets","georgia tech"],
+]);
 // Exact names or one-sided school + mascot prefix. Both sides and tip must match;
 // more than one candidate means no automatic match. No fuzzy substring guessing.
-function compatible(a,b){const x=name(a),y=name(b);if(!x||!y)return false;if(x===y)return true;const short=x.length<y.length?x:y,long=x.length<y.length?y:x;if(!long.startsWith(short+" "))return false;
+function compatible(a,b){const x=name(a),y=name(b);if(!x||!y)return false;if(x===y)return true;const ax=TEAM_ALIASES.get(x),ay=TEAM_ALIASES.get(y);if(ax||ay)return (ax||x)===(ay||y);const short=x.length<y.length?x:y,long=x.length<y.length?y:x;if(!long.startsWith(short+" "))return false;
  const suffix=long.slice(short.length+1).split(" ")[0];return !["state","st","saint","oh","ohio","fl","florida","nc","north","south","tech","am","a","university","college","christian","international","western","eastern","central"].includes(suffix);
 }
 function match(snapshot,g,now=Date.now()){

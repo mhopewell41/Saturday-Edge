@@ -1,3 +1,12 @@
+# EdgeHope 1.2.0 beta.2 — CBB matchup linkage and WHY
+
+- Verified explicit aliases for the ETSU/Mercer and Duke/Georgia Tech names in the December 30 sportsbook board and derived snapshot. No global St/State replacement. Require both teams, tip within 90 minutes, and a unique candidate as before. Unconfirmed schools retain the original exact/limited mascot-prefix matcher; wider alias coverage remains future work.
+- WHY now places the independent projection, offense-vs-defense calculation, pace, approximate neutral margin, provisional home-court adjustment, ratings, timestamped matchup evidence and limitations ahead of the existing market analysis and quote evidence.
+- Score-model training counts are now labeled separately from possession-model counts; the score fit excludes overtime. No algorithm, data schema, model version, existing API key, or receipt format changes. Existing derived snapshot remains compatible.
+- 31 automated tests passed; the actual published December 30 snapshot matched both screenshot games using their exact displayed tip times. Extended browser smoke was written but could not launch on this machine (Chromium executable missing); real-browser verification after merge remains necessary.
+
+--- 
+
 # EdgeHope 1.2.0 beta.1 — CBB Independent v1.0
 
 This release adds a real, independent research model, not a new confidence tier. It uses no sportsbook prices to fit its ratings.

@@ -15,3 +15,21 @@ test('historical walk-forward only evaluates eligible priorday games',()=>{const
 test('updater uses bearer privately; no partial snapshot when data insufficient',async()=>{let calls=0;await assert.rejects(collect('test-key',now,async(url,opt)=>{calls++;assert.equal(opt.headers.Authorization,'Bearer test-key');assert(!url.href.includes('test-key'));return new Response('[]')}),/No CBBD games/);assert(calls>0)});
 test('updater preserves server errors and does not retry 429',async()=>{let calls=0;await assert.rejects(collect('test-key',now,async()=>{calls++;return new Response('{}',{status:429})}),/429/);assert.equal(calls,1)});
 test('snapshot contains no raw games or credentials',()=>{const {games,boxes}=fixture(),s=M.build(games,boxes,now);assert(!('games' in s));assert(!('boxes' in s));assert(!JSON.stringify(s).includes('homeTeamId'));assert.equal(s.source,'CollegeBasketballData.com')});
+test('verified ETSU alias resolves both the matchup and the listed market side',()=>{
+ const f={id:'373306',awayName:'East Tennessee State',homeName:'Mercer',tip,projection:{away:74.9,home:76.3,margin:1.4,total:151.1}};
+ const snap={version:M.VERSION,generatedAt:now.toISOString(),forecasts:[f]};
+ const g={away:'East Tennessee St Buccaneers',home:'Mercer Bears',kickoff:tip,recommendedTeam:'East Tennessee St Buccaneers',betmgmLine:1.5};
+ assert.equal(M.match(snap,g,+now).state,'RESEARCH');
+ assert.equal(M.marketDifference(f,g).modelLine,1.4);
+ assert.equal(M.match(snap,{...g,away:'Tennessee State Tigers'},+now).state,'UNMATCHED');
+ assert.equal(M.match(snap,{...g,away:'Middle Tennessee St Blue Raiders'},+now).state,'UNMATCHED');
+ assert.equal(M.match(snap,{...g,away:'East Tennessee St Buccaneers',home:'Mercer State Bears'},+now).state,'UNMATCHED');
+ assert.equal(M.match({...snap,forecasts:[f,{...f,id:'duplicate'}]},g,+now).state,'AMBIGUOUS');
+ assert.equal(M.match(snap,{...g,kickoff:'2026-12-29T19:00:00Z'},+now).state,'UNMATCHED');
+ assert.equal(M.match(snap,{...g,away:g.home,home:g.away},+now).state,'UNMATCHED');
+ assert(!M.compatible('St John’s','State John’s'));
+ assert(!M.compatible('Mercer','Mercer County'));
+ assert(!M.compatible('Duke','Duke State'));
+ assert(M.compatible('Duke','Duke Blue Devils'));
+ assert(M.compatible('Georgia Tech Yellow Jackets','Georgia Tech'));
+});
