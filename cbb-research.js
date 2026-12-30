@@ -1,4 +1,4 @@
-/* Independent model board, private browser-only research receipts. */
+/* Independent model board, automated public research and private manual receipts. */
 (function(root){
 "use strict";
 const M=root.EdgeCbb,KEY="edgehope-cbb-research-v1",URL_DATA="https://raw.githubusercontent.com/mhopewell41/Saturday-Edge/edgehope-cbb-data/ratings.json";
@@ -14,13 +14,30 @@ async function load(force=false){
  loading=(async()=>{try{const r=await fetch(URL_DATA,{cache:"no-store"});if(!r.ok)throw Error("Daily ratings have not been activated (HTTP "+r.status+").");setSnapshot(await r.json(),"Daily feed");}catch(e){error=String(e.message||e);renderSummary();}finally{loading=null}})();return loading;
 }
 function result(g){return M.match(snapshot,g)}
+function renderAutomatic(){
+ const r=origin==="Daily feed"?snapshot?.research:null;
+ const count=v=>Number.isInteger(v)&&v>=0;
+ const valid=r&&r.version===1&&Number.isInteger(r.season)&&r.season>=2000&&r.season<2200&&r.season===snapshot.season&&Number.isFinite(Date.parse(r.updatedAt))&&Number.isFinite(Date.parse(r.startedAt))&&[r.recorded,r.added,r.pending,r.review,r.graded,r.winnerN,r.winnerCorrect].every(count)&&r.recorded===r.pending+r.review+r.graded&&r.winnerCorrect<=r.winnerN&&r.winnerN<=r.graded&&[r.upcoming,r.recentGraded,r.recentReview].every(x=>Array.isArray(x)&&x.length<=20);
+ if(!valid){
+  txt("cbbAutoStatus","Automatic research awaits a successful Beta 3 daily ratings run.");
+  for(const id of ["cbbAutoStats","cbbAutoAccuracy","cbbAutoUpcoming","cbbAutoGraded","cbbAutoReview","cbbAutoArchive"])txt(id,"");return;
+ }
+ const date=v=>new Date(v).toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
+ const stat=(label,val)=>'<article class="cbb-summary-card"><span>'+esc(label)+'</span><strong>'+esc(val)+'</strong></article>';
+ txt("cbbAutoStatus","Active since "+date(r.startedAt)+" • last evaluated "+date(r.updatedAt)+" • "+r.added+" newly frozen this run"+(error?" • refresh unavailable; showing last published research":""));
+ const stats=$("cbbAutoStats");if(stats)stats.innerHTML=stat("Frozen forecasts",r.recorded)+stat("Graded",r.graded)+stat("Pending",r.pending)+stat("Review / excluded",r.review);
+ txt("cbbAutoAccuracy",r.graded?"Prospective margin MAE "+fmt(r.marginMAE)+" pts • total MAE "+fmt(r.totalMAE)+" pts • straight-up winner accuracy "+(r.winnerN?fmt(r.winnerAccuracy)+"% ("+r.winnerCorrect+"/"+r.winnerN+")":"not yet available")+" • not ATS or profit.":"No graded forecasts yet. The next successful run after games finish will evaluate them.");
+ const rows=(id,records)=>{const e=$(id);if(e)e.innerHTML=records.length?records.map(f=>'<div class="cbb-rule"><strong>'+esc(f.awayName)+' @ '+esc(f.homeName)+'</strong> • '+esc(date(f.tip))+'<br>Frozen '+fmt(f.away)+'–'+fmt(f.home)+' • total '+fmt(f.total)+' • recorded '+esc(date(f.capturedAt))+(f.grade?' • margin error '+fmt(f.grade.marginError)+' • total error '+fmt(f.grade.totalError)+' • winner '+esc(f.grade.winner)+(f.corrections?' • '+esc(f.corrections)+' corrections':''):f.reviewReason?' • '+esc(f.reviewReason):' • pending')+'</div>').join(""):"None yet.";};
+ rows("cbbAutoUpcoming",r.upcoming);rows("cbbAutoGraded",r.recentGraded);rows("cbbAutoReview",r.recentReview);
+ const archive=$("cbbAutoArchive");if(archive)archive.innerHTML='<a href="https://raw.githubusercontent.com/mhopewell41/Saturday-Edge/edgehope-cbb-data/research-'+r.season+'.json" target="_blank" rel="noopener noreferrer">Open full season research archive (JSON)</a>';
+}
 function renderSummary(){
- const e=$("cbbModelStatus");if(!e)return;const stale=!snapshot||Date.now()-Date.parse(snapshot.generatedAt)>M.MAX_AGE||Date.parse(snapshot.generatedAt)>Date.now()+60000;
+ const e=$("cbbModelStatus");if(!e)return;renderAutomatic();const stale=!snapshot||Date.now()-Date.parse(snapshot.generatedAt)>M.MAX_AGE||Date.parse(snapshot.generatedAt)>Date.now()+60000;
  txt("cbbModelStatus",snapshot?origin+" • "+snapshot.asOf+" ET • "+snapshot.trainingGames+" score-model training games (no OT) • "+snapshot.possGames+" possession-model training games"+(stale?" • STALE — forecasts blocked":"")+(error?" • refresh unavailable":""):(error||"Waiting for the daily ratings snapshot. The existing Market Lab remains available."));
  const b=snapshot?.backtest;txt("cbbModelHistory",b&&b.n?"Historical replay — "+b.n+"/"+b.eligible+" games • margin MAE "+fmt(b.marginMAE)+" • total MAE "+fmt(b.totalMAE)+" • winner accuracy "+fmt(b.winnerAccuracy)+"% ("+b.winnerN+" non-ties). Not ATS or a prospective record.":"Historical replay unavailable until real results are imported.");
  const slate=$("cbbModelSlate");if(slate){const validRows=stale?[]:(snapshot?.forecasts||[]).filter(f=>f.projection&&Date.parse(f.tip)>Date.now()+5*60000);slate.innerHTML=validRows.length?validRows.map(f=>'<div class="cbb-rule"><strong>'+esc(f.awayName)+' @ '+esc(f.homeName)+'</strong> • '+esc(new Date(f.tip).toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"}))+'<br>Projected '+fmt(f.projection.away)+' – '+fmt(f.projection.home)+' • Home spread '+line(-f.projection.margin)+' • Total '+fmt(f.projection.total)+' • '+esc(f.projection.mode==="poss"?"efficiency model":"score-only fallback")+' <button type="button" class="small-btn" data-research-slate="'+esc(f.id)+'">Record forecast</button></div>').join(""):"No current verified independent forecasts.";}
  const rows=get(),settled=rows.filter(x=>x.grade),mae=settled.length?settled.reduce((s,x)=>s+Math.abs(x.margin-(x.grade.home-x.grade.away)),0)/settled.length:null,tae=settled.length?settled.reduce((s,x)=>s+Math.abs(x.total-x.grade.home-x.grade.away),0)/settled.length:null;
- txt("cbbModelReceipts",rows.length+" saved research receipts • "+settled.length+" scored • margin MAE "+fmt(mae)+" • total MAE "+fmt(tae)+" • this device only");
+ txt("cbbModelReceipts",rows.length+" manual research receipts • "+settled.length+" scored • margin MAE "+fmt(mae)+" • total MAE "+fmt(tae)+" • this device only");
  const wrap=$("cbbModelReceiptList");if(wrap)wrap.innerHTML=rows.slice().reverse().map((r,i)=>'<div class="cbb-rule"><strong>'+esc(r.awayName)+' @ '+esc(r.homeName)+'</strong> • '+esc(r.capturedAt)+'<br>Forecast '+fmt(r.away)+'–'+fmt(r.home)+' • total '+fmt(r.total)+(r.grade?' • final '+r.grade.away+'–'+r.grade.home+' • margin error '+fmt(Math.abs(r.margin-(r.grade.home-r.grade.away))):' • pending')+' <button type="button" class="small-btn" data-research-grade="'+esc(r.id)+'">'+(r.grade?'Correct score':'Enter final score')+'</button></div>').join("");
 }
 function card(g,quoteFresh=false){
