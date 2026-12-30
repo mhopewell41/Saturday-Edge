@@ -585,7 +585,8 @@ function renderCbb(){
         <div><span>Line value</span><strong>${value>0?"+":""}${value.toFixed(1)}</strong><small>points</small></div>
       </div>
       <div class="cbb-signal ${cls}">${signal}</div>
-      <p class="cbb-note">${escapeHtml(g.note||"Market-only prototype. Use matchup research before placing a wager.")}</p>
+      <p class="cbb-note">${escapeHtml(g.note||"Market-only comparison.")}</p>
+      ${settings.mode==="live"?(globalThis.EdgeCbbResearch?.card(g,marketUsable(g,cbbPayload))||""):""}
       <div class="card-actions"><button class="small-btn" onclick="openCbbWhy('${escapeHtml(g.id)}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button>${marketUsable(g,cbbPayload)?`<button class="small-btn bet" onclick="openCbbBet('${escapeHtml(g.id)}')">+ Bet Placed</button>`:`<button class="small-btn locked" disabled>Quote unavailable</button>`}</div>
     </article>`;
   }).join("");
@@ -594,6 +595,7 @@ function renderCbb(){
 async function loadCbbGames(){
   const status=$("cbbStatus");
   if(status) status.textContent="Loading BetMGM college-basketball spreads…";
+  const modelLoad=settings.mode==="live"?globalThis.EdgeCbbResearch?.load():null;
   try{
     if(settings.mode!=="live"){
       cbbPayload={modelVersion:"EdgeHope CBB Market Lab v0.1",oddsApiUsage:{remaining:"demo"},games:[
@@ -608,13 +610,15 @@ async function loadCbbGames(){
       cbbPayload=payload;
     }
     cbbGames=Array.isArray(cbbPayload?.games)?cbbPayload.games:[];
-    cbbStatusText=`${cbbPayload?.modelVersion||"CBB Market Lab"} • ${cbbGames.length} games • market-only prototype`;
+    cbbStatusText=`${cbbPayload?.modelVersion||"CBB Market Lab"} • ${cbbGames.length} games • market feed; independent ratings below`;
     if(status) status.textContent=cbbStatusText;
     renderCbb();renderBets();
+    if(modelLoad){await modelLoad;renderCbb();}
   }catch(err){
     cbbGames=[]; cbbPayload=null; renderCbb();renderBets();
     cbbStatusText=`⚠ CBB Lab unavailable: ${err.message||err}`;
     if(status) status.textContent=cbbStatusText;
+    if(modelLoad)await modelLoad;
   }
 }
 
@@ -634,7 +638,8 @@ function openCbbWhy(id){
     <div class="why-stat"><span>Spread difference</span><strong>${value>=0?"+":""}${value.toFixed(1)} pts</strong></div>
     <div class="why-stat"><span>Market sample</span><strong>${Number(g.consensusBookCount||0)} books</strong></div>
   </div>
-  ${evidenceTrailHtml(proEvidenceTrail("CBB",g))}`;
+  ${evidenceTrailHtml(proEvidenceTrail("CBB",g))}
+  ${settings.mode==="live"?(globalThis.EdgeCbbResearch?.why(g,marketUsable(g,cbbPayload))||""):""}`;
   $("gameDialog").showModal();
 }
 window.openCbbWhy=openCbbWhy;
@@ -2683,7 +2688,7 @@ function receiptComparisonHtml(b){
   const q=state&&b.market==="SPREAD"?integrity.latestQuote(b,state.games,state.payload):null;
   return `<small style="display:block">${original.legacyBaseline?"Legacy baseline":"Recorded"} ${fmtLine(original.line)} (${fmtPrice(original.price)}) • ${escapeHtml(fmtStamp(original.recordedAt))}</small>${state?`<small style="display:block">Latest ${q?`${fmtLine(q.line)} (${fmtPrice(q.price)}) • ${escapeHtml(fmtStamp(q.observedAt))}`:"not verified"}</small>`:""}${b.gradeHistory?.length?`<details><summary>${b.gradeHistory.length} prior grade(s)</summary>${b.gradeHistory.map(h=>`<small style="display:block">${escapeHtml(h.result)} • ${escapeHtml(h.finalScore||"Score unavailable")} • ${escapeHtml(fmtStamp(h.gradedAt))}</small>`).join("")}</details>`:""}`;
 }
-function renderCbbValidation(){const el=$("cbbValidation");if(!el)return;const v=integrity.validation(getBets());el.textContent=`Prospective market receipts: ${v.recorded} • ${v.wins}-${v.losses}-${v.pushes} • ${v.pending} pending. Market-only evidence, not predictive-model accuracy. Older or edited receipts excluded.`;}
+function renderCbbValidation(){const el=$("cbbValidation");if(!el)return;const v=integrity.validation(getBets());el.textContent=`Prospective market receipts: ${v.recorded} • ${v.wins}-${v.losses}-${v.pushes} • ${v.pending} pending. Market-only evidence, separate from independent model accuracy. Older or edited receipts excluded.`;}
 function renderBets(){
   renderCbbValidation();
   const bets=getBets(); $("betCount").textContent=bets.length;
@@ -3166,7 +3171,8 @@ $("clearBetsBtn").addEventListener("click",async()=>{if(confirm(cloudUser?"Clear
 
 function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}
 
-if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=110b4").catch(()=>{}));}
+globalThis.EdgeCbbResearch?.bind(()=>cbbGames,renderCbb);
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=120b1").catch(()=>{}));}
 (async()=>{
   renderLiveBets();
   renderBetMgmPerformance();

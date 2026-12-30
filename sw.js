@@ -1,8 +1,8 @@
-const CACHE = 'edgehope-shell-v110b4';
+const CACHE = 'edgehope-shell-v120b1';
 const SHARE_CACHE = 'saturday-edge-share-v1';
 const SHARED_BET_SLIP_KEY = './shared-bet-slip';
 const SHARED_HISTORY_TEXT_KEY = './shared-history-text';
-const SHELL = ['./', './index.html', './styles.css?v=110b4', './app.js?v=110b4', './integrity.js?v=110b4', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const SHELL = ['./', './index.html', './styles.css?v=120b1', './app.js?v=120b1', './integrity.js?v=120b1', './cbb-model.js?v=120b1', './cbb-research.js?v=120b1', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();

@@ -1,0 +1,42 @@
+name: EdgeHope CBB daily ratings
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 10 * 1-4,10-12 *'
+permissions:
+  contents: write
+concurrency:
+  group: edgehope-cbb-ratings
+  cancel-in-progress: false
+jobs:
+  ratings:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+      - name: Model regression tests
+        run: node --test tests/cbb-model.test.cjs
+      - name: Compute daily snapshot
+        env:
+          CBBD_API_KEY: ${{ secrets.CBBD_API_KEY }}
+        run: node scripts/update-cbb-ratings.cjs "$RUNNER_TEMP/ratings.json"
+      - name: Publish derived ratings only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'EdgeHope ratings'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w "$RUNNER_TEMP/ratings.json")
+          tree=$(printf '100644 blob %s\tratings.json\n' "$blob" | git mktree)
+          branch=refs/heads/edgehope-cbb-data
+          parent=$(git ls-remote origin "$branch" | cut -f1)
+          if [ -n "$parent" ]; then
+            git fetch --depth=1 origin "$branch"
+            commit=$(git commit-tree "$tree" -p "$parent" -m 'Daily derived CBB forecasts')
+          else
+            commit=$(git commit-tree "$tree" -m 'Initial derived CBB forecasts')
+          fi
+          git push origin "$commit:$branch"

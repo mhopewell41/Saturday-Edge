@@ -7,7 +7,7 @@
   <title>EdgeHope</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=110b4" />
+  <link rel="stylesheet" href="styles.css?v=120b1" />
 </head>
 <body>
   <div class="app-shell">
@@ -27,7 +27,7 @@
 
     <section class="hero">
       <div>
-        <div class="eyebrow">EDGEHOPE • APP v1.1.0-beta.4 • CFB MODEL v0.5 • QUALIFIED PLAY v0.1 • NFL + CBB + NBA MARKET LABS • BETMGM VALIDATED IMPORT</div>
+        <div class="eyebrow">EDGEHOPE • APP v1.2.0-beta.1 • CFB MODEL v0.5 • QUALIFIED PLAY v0.1 • NFL + CBB + NBA MARKET LABS • BETMGM VALIDATED IMPORT</div>
         <h2>Find the number.<br><span>Keep the receipts.</span></h2>
         <p id="statusText">Loading the live board…</p>
       </div>
@@ -288,20 +288,20 @@
       <section class="cbb-lab-section">
         <div class="section-heading cbb-heading">
           <div>
-            <div class="eyebrow">COLLEGE BASKETBALL • PROTOTYPE RESEARCH</div>
-            <h2>🏀 CBB Market Lab v0.1</h2>
+            <div class="eyebrow">COLLEGE BASKETBALL • INDEPENDENT RESEARCH</div>
+            <h2>🏀 CBB Predictive Engine v1.0</h2>
             <p id="cbbStatus">Open the CBB Lab to compare BetMGM with the broader market.</p>
           </div>
           <div class="cbb-actions">
-            <div class="evidence-badge cbb-badge">🧪 Market-first</div>
+            <div class="evidence-badge cbb-badge">🧪 Research-only</div>
             <button id="cbbLedgerBtn" class="btn ghost" type="button">💰 CBB Ledger</button>
             <button id="cbbRefreshBtn" class="btn primary" type="button">↻ Refresh CBB</button>
           </div>
         </div>
 
         <div class="cbb-rule">
-          <strong>What v0.1 does:</strong> compares each BetMGM spread with the median spread from other U.S. books.
-          <span>This is line-shopping intelligence, not yet a predictive game model. A better BetMGM number is useful evidence, but it is not by itself a reason to bet.</span>
+          <strong>Market Lab:</strong> compares each BetMGM spread with the median spread from other U.S. books.
+          <span>The market comparison is separate from the independent forecast. A better BetMGM number alone does not establish predictive value.</span>
         </div>
 
         <div class="cbb-summary-grid">
@@ -311,9 +311,22 @@
           <article class="cbb-summary-card"><span>Odds credits</span><strong id="cbbCredits">—</strong></article>
         </div>
 
-        <div class="cbb-guardrail">🧯 <strong>Guardrail:</strong> CBB v0.1 will never label a market-only signal STRONG. We are collecting evidence before adding a true basketball power model.</div>
+        <div class="cbb-guardrail">🧯 <strong>Guardrail:</strong> Market and independent model signals are research-only until prospectively validated.</div>
 
-        <div id="cbbValidation" class="cbb-guardrail">Prospective market receipts will appear here. Predictive model not yet available.</div>
+        <section class="cbb-rule" aria-label="Independent model status">
+          <strong>Independent ratings • CBB v1.0</strong>
+          <p id="cbbModelStatus">Waiting for daily ratings. Market comparisons continue normally.</p>
+          <p id="cbbModelHistory">Historical replay not yet available.</p>
+          <div class="cbb-actions">
+            <button id="cbbModelRefresh" type="button" class="btn ghost">Refresh model</button>
+            <label class="btn ghost">Import derived snapshot <input id="cbbModelImport" type="file" accept="application/json,.json" /></label>
+            <button id="cbbModelExport" type="button" class="btn ghost">Export research receipts</button>
+          </div>
+          <details><summary>Independent model slate (even without sportsbook odds)</summary><div id="cbbModelSlate"></div></details>
+          <details><summary id="cbbModelReceipts">Research receipts</summary><div id="cbbModelReceiptList"></div></details>
+          <p>Source: CollegeBasketballData.com. No odds used to fit projections. No actionable confidence tiers until prospective validation.</p>
+        </section>
+        <div id="cbbValidation" class="cbb-guardrail">Prospective market receipts appear here, separately from model research receipts.</div>
         <div id="cbbBoard" class="cbb-board"></div>
         <div id="cbbEmpty" class="empty">No college-basketball spreads are available right now.</div>
       </section>
@@ -328,13 +341,13 @@
             <p id="nflStatus">Open NFL to compare BetMGM with the broader market.</p>
           </div>
           <div class="cbb-actions">
-            <div class="evidence-badge cbb-badge">🧪 Market-first</div>
+            <div class="evidence-badge cbb-badge">🧪 Research-only</div>
             <button id="nflLedgerBtn" class="btn ghost" type="button">💰 NFL Ledger</button>
             <button id="nflRefreshBtn" class="btn primary" type="button">↻ Refresh NFL</button>
           </div>
         </div>
         <div class="cbb-rule">
-          <strong>What v0.1 does:</strong> compares each BetMGM spread with the median spread from other U.S. books.
+          <strong>Market Lab:</strong> compares each BetMGM spread with the median spread from other U.S. books.
           <span>Exact number first. Key-number value, injuries and matchup context belong in the WHY check before a wager. This board does not claim a predictive NFL model yet.</span>
         </div>
         <div class="cbb-summary-grid">
@@ -358,13 +371,13 @@
             <p id="nbaStatus">Open NBA to compare BetMGM with the broader market.</p>
           </div>
           <div class="cbb-actions">
-            <div class="evidence-badge cbb-badge">🧪 Market-first</div>
+            <div class="evidence-badge cbb-badge">🧪 Research-only</div>
             <button id="nbaLedgerBtn" class="btn ghost" type="button">💰 NBA Ledger</button>
             <button id="nbaRefreshBtn" class="btn primary" type="button">↻ Refresh NBA</button>
           </div>
         </div>
         <div class="cbb-rule">
-          <strong>What v0.1 does:</strong> compares each BetMGM spread with the median spread from other U.S. books.
+          <strong>Market Lab:</strong> compares each BetMGM spread with the median spread from other U.S. books.
           <span>Before a wager, WHY reminds us to check injuries, rest, back-to-backs and rotation news. Those factors are not yet baked into a predictive NBA model.</span>
         </div>
         <div class="cbb-summary-grid">
@@ -811,7 +824,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="integrity.js?v=110b4"></script>
-  <script src="app.js?v=110b4"></script>
+  <script src="integrity.js?v=120b1"></script>
+  <script src="cbb-model.js?v=120b1"></script>
+  <script src="cbb-research.js?v=120b1"></script>
+  <script src="app.js?v=120b1"></script>
 </body>
 </html>
