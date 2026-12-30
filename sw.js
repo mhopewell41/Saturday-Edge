@@ -1,8 +1,8 @@
-const CACHE = 'edgehope-shell-v110b3';
+const CACHE = 'edgehope-shell-v110b4';
 const SHARE_CACHE = 'saturday-edge-share-v1';
 const SHARED_BET_SLIP_KEY = './shared-bet-slip';
 const SHARED_HISTORY_TEXT_KEY = './shared-history-text';
-const SHELL = ['./', './index.html', './styles.css?v=110b3', './app.js?v=110b3', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const SHELL = ['./', './index.html', './styles.css?v=110b4', './app.js?v=110b4', './integrity.js?v=110b4', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -54,12 +54,17 @@ self.addEventListener('fetch', event => {
   }
 
   if(event.request.method !== 'GET') return;
+  // Never intercept provider/API requests, even if a previous version cached them.
+  if(url.origin!==self.location.origin || event.request.cache==='no-store' || !SHELL.some(path=>new URL(path,self.registration.scope).href===url.href)) {
+    if(event.request.mode!=='navigate')return;
+    if(url.origin!==self.location.origin)return;
+  }
 
   event.respondWith(
     fetch(event.request)
       .then(response => {
-        const clone = response.clone();
-        caches.open(CACHE).then(cache => cache.put(event.request, clone)).catch(()=>{});
+        if(response.ok){const clone = response.clone();
+        caches.open(CACHE).then(cache => cache.put(event.request, clone)).catch(()=>{});}
         return response;
       })
       .catch(() => caches.match(event.request))
