@@ -627,9 +627,10 @@ function openCbbWhy(id){
   const copy=marketUsable(g,cbbPayload)?proWhyCopy("CBB",g):{why:"The source quote is missing, expired or outside the pregame window.",caution:"Do not treat the displayed historical number as a current price.",verdict:"TRACK ONLY"};
   const value=Number((g.lineAdvantage ?? g.marketValue) || 0);
   $("dialogTitle").textContent=`${g.away} @ ${g.home}`;
-  $("dialogBody").innerHTML=`<div class="pick5-why">
-    <div class="pick5-why-block"><span>WHY I LEAN THIS WAY</span><p>${escapeHtml(copy.why)}</p></div>
-    <div class="pick5-why-block caution"><span>WHAT KEEPS IT FROM BEING STRONGER</span><p>${escapeHtml(copy.caution)}</p></div>
+  $("dialogBody").innerHTML=`${settings.mode==="live"?(globalThis.EdgeCbbResearch?.why(g,marketUsable(g,cbbPayload))||""):""}
+  <div class="pick5-why">
+    <div class="pick5-why-block"><span>MARKET ANALYSIS • SPREAD AND PRICE</span><p>${escapeHtml(copy.why)}</p></div>
+    <div class="pick5-why-block caution"><span>MARKET LIMITATIONS</span><p>${escapeHtml(copy.caution)}</p></div>
     <div class="pick5-verdict">🎯 ${escapeHtml(copy.verdict)}</div>
   </div>
   <div class="why-grid">
@@ -638,8 +639,7 @@ function openCbbWhy(id){
     <div class="why-stat"><span>Spread difference</span><strong>${value>=0?"+":""}${value.toFixed(1)} pts</strong></div>
     <div class="why-stat"><span>Market sample</span><strong>${Number(g.consensusBookCount||0)} books</strong></div>
   </div>
-  ${evidenceTrailHtml(proEvidenceTrail("CBB",g))}
-  ${settings.mode==="live"?(globalThis.EdgeCbbResearch?.why(g,marketUsable(g,cbbPayload))||""):""}`;
+  ${evidenceTrailHtml(proEvidenceTrail("CBB",g))}`;
   $("gameDialog").showModal();
 }
 window.openCbbWhy=openCbbWhy;
@@ -3172,7 +3172,7 @@ $("clearBetsBtn").addEventListener("click",async()=>{if(confirm(cloudUser?"Clear
 function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}
 
 globalThis.EdgeCbbResearch?.bind(()=>cbbGames,renderCbb);
-if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=120b1").catch(()=>{}));}
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=120b2").catch(()=>{}));}
 (async()=>{
   renderLiveBets();
   renderBetMgmPerformance();
