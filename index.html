@@ -7,7 +7,7 @@
   <title>EdgeHope</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=120b2" />
+  <link rel="stylesheet" href="styles.css?v=120b3" />
 </head>
 <body>
   <div class="app-shell">
@@ -27,7 +27,7 @@
 
     <section class="hero">
       <div>
-        <div class="eyebrow">EDGEHOPE • APP v1.2.0-beta.2 • CFB MODEL v0.5 • QUALIFIED PLAY v0.1 • NFL + CBB + NBA MARKET LABS • BETMGM VALIDATED IMPORT</div>
+        <div class="eyebrow">EDGEHOPE • APP v1.2.0-beta.3 • CFB MODEL v0.5 • QUALIFIED PLAY v0.1 • NFL + CBB + NBA MARKET LABS • BETMGM VALIDATED IMPORT</div>
         <h2>Find the number.<br><span>Keep the receipts.</span></h2>
         <p id="statusText">Loading the live board…</p>
       </div>
@@ -323,7 +323,18 @@
             <button id="cbbModelExport" type="button" class="btn ghost">Export research receipts</button>
           </div>
           <details><summary>Independent model slate (even without sportsbook odds)</summary><div id="cbbModelSlate"></div></details>
-          <details><summary id="cbbModelReceipts">Research receipts</summary><div id="cbbModelReceiptList"></div></details>
+          <section class="cbb-rule" aria-label="Automatic prospective research">
+            <strong>Automatic forecast tracker • pregame research</strong>
+            <p id="cbbAutoStatus">Waiting for the first successful Beta 3 ratings run.</p>
+            <div id="cbbAutoStats" class="cbb-summary-grid"></div>
+            <p id="cbbAutoAccuracy"></p>
+            <details><summary>Pending frozen forecasts</summary><div id="cbbAutoUpcoming"></div></details>
+            <details><summary>Recently graded forecasts</summary><div id="cbbAutoGraded"></div></details>
+            <details><summary>Results requiring review</summary><div id="cbbAutoReview"></div></details>
+            <p id="cbbAutoArchive"></p>
+            <p>First forecast only: captured automatically 30 minutes to 36 hours before tip. Final results are evaluated daily. Research only, separate from bets and historical replay.</p>
+          </section>
+          <details><summary id="cbbModelReceipts">Manual research receipts (this device only)</summary><div id="cbbModelReceiptList"></div></details>
           <p>Source: CollegeBasketballData.com. No odds used to fit projections. No actionable confidence tiers until prospective validation.</p>
         </section>
         <div id="cbbValidation" class="cbb-guardrail">Prospective market receipts appear here, separately from model research receipts.</div>
@@ -824,9 +835,9 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="integrity.js?v=120b2"></script>
-  <script src="cbb-model.js?v=120b2"></script>
-  <script src="cbb-research.js?v=120b2"></script>
-  <script src="app.js?v=120b2"></script>
+  <script src="integrity.js?v=120b3"></script>
+  <script src="cbb-model.js?v=120b3"></script>
+  <script src="cbb-research.js?v=120b3"></script>
+  <script src="app.js?v=120b3"></script>
 </body>
 </html>
