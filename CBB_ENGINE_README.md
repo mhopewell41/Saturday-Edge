@@ -1,3 +1,21 @@
+# EdgeHope 1.2.0 beta.3 — automatic prospective tracking
+
+## Activate
+Merge the Beta 3 PR, then run **EdgeHope CBB daily ratings** from main once. Refresh the CBB model and look for Automatic forecast tracker. Beta 2 snapshots remain compatible, but the automatic tracker waits for the first successful Beta 3 job. No new secret, Supabase change or subscription.
+
+## What is measured
+- The scheduled 10:15 UTC run reuses the existing season game results and box-score requests. No additional provider requests are needed for research tracking.
+- Each game ID gets one immutable forecast, at least 30 minutes and at most 36 hours before its scheduled tip. The 30-minute buffer protects against workflow delays. The capture timestamp is assigned after computation. No retroactive captures or import of previously saved manual receipts. Some games will be missed if the workflow fails or the provider posts schedules too late.
+- Grade on a subsequent run only when a uniquely identified same-season game has a verified final, matching team names, venue flag and tip within 90 minutes of the frozen tip (and at least 30 minutes after capture). Missing data stays unresolved. Nonfinal contradictory, postponed/rescheduled, duplicate or invalid results are held for review and excluded from accuracy. Corrected results retain the original forecast and former derived evaluation.
+- Metrics: absolute margin error, absolute total error, straight-up winner accuracy (ties in predicted margin excluded), grade sample count and separate model-mode breakdown in the summary JSON. These are **not** ATS, win probabilities, or returns.
+- Publish derived model receipts and derived grading errors only, not raw final-score pairs, box scores, API keys, sportsbook records, or user bets. Public season archives are on the existing data branch as research-YYYY.json; the prior season's file remains in that branch. The user can open the full JSON via the tracker. No dependence on an open browser.
+- The updater loads the existing season archive before computing, refuses an invalid archive or an unexpected missing current-season archive, and publishes ratings and archive in one non-force Git push. A failed run leaves the prior publication intact. The daily workflow serializes runs. Browser-based manual receipts remain separate and unchanged.
+
+## Validation
+41 automated model, integration, updater and UI-stub checks passed, including first-forecast preservation, pregame cutoff, duplicate/missing games, correction history, and no extra data requests. Real GitHub Actions activation and real-browser testing still pending; no prospective performance is claimed yet. Model parameters and existing accuracy methodology unchanged.
+
+---
+
 # EdgeHope 1.2.0 beta.2 — CBB matchup linkage and WHY
 
 - Verified explicit aliases for the ETSU/Mercer and Duke/Georgia Tech names in the December 30 sportsbook board and derived snapshot. No global St/State replacement. Require both teams, tip within 90 minutes, and a unique candidate as before. Unconfirmed schools retain the original exact/limited mascot-prefix matcher; wider alias coverage remains future work.

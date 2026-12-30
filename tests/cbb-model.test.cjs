@@ -1,4 +1,4 @@
-const test=require('node:test'),assert=require('node:assert/strict'),M=require('../cbb-model.js'),{collect}=require('../scripts/update-cbb-ratings.cjs');
+const test=require('node:test'),assert=require('node:assert/strict'),M=require('../cbb-model.js'),{collect,collectProspective}=require('../scripts/update-cbb-ratings.cjs');
 const now=new Date('2026-12-29T15:00:00Z'),tip='2026-12-29T23:00:00Z',names=['Alpha','Beta','Gamma','Delta'],teams=['1','2','3','4'];
 function game(id,date,h,a,hs,as,extra={}){return {id,season:2027,startDate:date,homeTeamId:+h,awayTeamId:+a,homeTeam:names[+h-1],awayTeam:names[+a-1],homeConference:'A',awayConference:'B',neutralSite:false,status:'final',homePoints:hs,awayPoints:as,...extra}}
 function fixture(){const games=[],boxes=[];let id=0;for(let n=1;n<=17;n++){const date='2026-12-'+String(n).padStart(2,'0')+'T22:00:00Z';for(const [h,a,hs,as] of [[1,2,82,65],[3,4,75,63],[2,3,70,77],[4,1,62,81]]){const g=game(++id,date,h,a,hs,as);games.push(g);boxes.push({gameId:g.id,isHome:true,teamId:h,opponentId:a,teamStats:{possessions:70},opponentStats:{possessions:70},gameMinutes:40});}}games.push(game(++id,tip,1,4,null,null,{status:'scheduled'}));return {games,boxes}}
@@ -32,4 +32,16 @@ test('verified ETSU alias resolves both the matchup and the listed market side',
  assert(!M.compatible('Duke','Duke State'));
  assert(M.compatible('Duke','Duke Blue Devils'));
  assert(M.compatible('Georgia Tech Yellow Jackets','Georgia Tech'));
+});
+
+test('prospective updater reuses existing data pulls, never returns raw provider rows',async()=>{
+ const {games,boxes}=fixture();
+ // Duplicate fixture season rows with new IDs to meet the real data gate.
+ const extra=games.filter(g=>g.status==='final').map(g=>({...g,id:g.id+1000}));
+ const extraBoxes=boxes.map(b=>({...b,gameId:b.gameId+1000}));
+ const allGames=[...games,...extra],allBoxes=[...boxes,...extraBoxes];
+ let calls=0;const fetcher=async(url)=>{calls++;const rows=url.pathname==='/games'?allGames:allBoxes;const dateById=new Map(allGames.map(g=>[g.id,g.startDate]));return new Response(JSON.stringify(rows.filter(g=>{const date=g.startDate||dateById.get(g.gameId);return date&&Date.parse(date)>=Date.parse(url.searchParams.get('startDateRange'))&&Date.parse(date)<=Date.parse(url.searchParams.get('endDateRange'))})));};
+ const regular=await collect('test-key',now,fetcher),used=calls;calls=0;
+ const result=await collectProspective('test-key',null,now,fetcher,()=>new Date(+now+1000));
+ assert.equal(calls,used);assert.equal(result.snapshot.trainingGames,regular.trainingGames);assert.equal(result.snapshot.research.recorded,1);assert.equal(result.archive.receipts.length,1);assert(!JSON.stringify(result).includes('homePoints'));assert(!JSON.stringify(result).includes('teamStats'));
 });

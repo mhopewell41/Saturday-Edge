@@ -17,26 +17,52 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 1
-      - name: Model regression tests
-        run: node --test tests/cbb-model.test.cjs
-      - name: Compute daily snapshot
-        env:
-          CBBD_API_KEY: ${{ secrets.CBBD_API_KEY }}
-        run: node scripts/update-cbb-ratings.cjs "$RUNNER_TEMP/ratings.json"
-      - name: Publish derived ratings only
+      - name: Model and research regression tests
+        run: node --test tests/cbb-model.test.cjs tests/cbb-prospective.test.cjs tests/cbb-ui.test.cjs tests/integrity.test.cjs tests/ui-wiring.test.cjs
+      - name: Load prior prospective archive
         shell: bash
         run: |
           set -euo pipefail
-          git config user.name 'EdgeHope ratings'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          blob=$(git hash-object -w "$RUNNER_TEMP/ratings.json")
-          tree=$(printf '100644 blob %s\tratings.json\n' "$blob" | git mktree)
+          season=$(node -p "require('./cbb-model.js').season(new Date())")
           branch=refs/heads/edgehope-cbb-data
           parent=$(git ls-remote origin "$branch" | cut -f1)
           if [ -n "$parent" ]; then
             git fetch --depth=1 origin "$branch"
-            commit=$(git commit-tree "$tree" -p "$parent" -m 'Daily derived CBB forecasts')
-          else
-            commit=$(git commit-tree "$tree" -m 'Initial derived CBB forecasts')
+            parent=$(git rev-parse FETCH_HEAD)
+            if [ -n "$(git ls-tree "$parent" -- "research-$season.json")" ]; then
+              git show "$parent:research-$season.json" > "$RUNNER_TEMP/prior-research.json"
+            else
+              # A previously activated current-season archive must not silently reset.
+              git show "$parent:ratings.json" | node -e 'const x=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if(x.research && String(x.research.season)===process.argv[1]) {console.error("Existing research archive missing; refusing to reset.");process.exit(1)}' "$season"
+            fi
           fi
-          git push origin "$commit:$branch"
+          echo "CBB_DATA_PARENT=$parent" >> "$GITHUB_ENV"
+          echo "CBB_RESEARCH_SEASON=$season" >> "$GITHUB_ENV"
+      - name: Compute daily snapshot and prospective research
+        env:
+          CBBD_API_KEY: ${{ secrets.CBBD_API_KEY }}
+        run: node scripts/update-cbb-ratings.cjs "$RUNNER_TEMP/ratings.json" "$RUNNER_TEMP/prior-research.json" "$RUNNER_TEMP/research.json"
+      - name: Publish derived ratings and research atomically
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e 'const a=require(process.argv[1]); if(String(a.season)!==process.env.CBB_RESEARCH_SEASON)process.exit(1)' "$RUNNER_TEMP/research.json"
+          git config user.name 'EdgeHope ratings'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/derived-index"
+          if [ -n "$CBB_DATA_PARENT" ]; then
+            git read-tree "$CBB_DATA_PARENT"
+          else
+            git read-tree --empty
+          fi
+          ratings=$(git hash-object -w "$RUNNER_TEMP/ratings.json")
+          research=$(git hash-object -w "$RUNNER_TEMP/research.json")
+          git update-index --add --cacheinfo "100644,$ratings,ratings.json"
+          git update-index --add --cacheinfo "100644,$research,research-$CBB_RESEARCH_SEASON.json"
+          tree=$(git write-tree)
+          if [ -n "$CBB_DATA_PARENT" ]; then
+            commit=$(git commit-tree "$tree" -p "$CBB_DATA_PARENT" -m 'Daily derived CBB forecasts and prospective research')
+          else
+            commit=$(git commit-tree "$tree" -m 'Initial derived CBB forecasts and prospective research')
+          fi
+          git push origin "$commit:refs/heads/edgehope-cbb-data"
