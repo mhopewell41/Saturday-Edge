@@ -7,6 +7,9 @@ const NFL_ENDPOINT = "https://ahskdtpxsjqasbpbvxja.supabase.co/functions/v1/edge
 const NBA_ENDPOINT = "https://ahskdtpxsjqasbpbvxja.supabase.co/functions/v1/edgehope-nba";
 const BETMGM_URL = "https://sports.betmgm.com/";
 const SETTINGS_VERSION = 20;
+const integrity=globalThis.EdgeIntegrity;
+const feed=integrity.createRequester(localStorage,(...args)=>fetch(...args));
+let pregameFresh=false;
 const LIVE_AUTO_REFRESH_MS = 2 * 60 * 1000;
 const DEFAULT_SUPABASE_URL = "https://ahskdtpxsjqasbpbvxja.supabase.co";
 const CLOUD_TABLE = "se_user_bets";
@@ -130,7 +133,7 @@ let cloudLastSyncAt = null;
 const $ = id => document.getElementById(id);
 const fmtLine = n => n === null || n === undefined || !Number.isFinite(Number(n)) ? "—" : `${Number(n)>0?"+":""}${Number(n).toFixed(1)}`;
 const fmtPrice = n => Number(n)>0 ? `+${Number(n)}` : `${Number(n)}`;
-const fmtTime = iso => new Intl.DateTimeFormat("en-US",{weekday:"short",hour:"numeric",minute:"2-digit"}).format(new Date(iso));
+const fmtTime = iso => new Intl.DateTimeFormat("en-US",{timeZone:integrity.ET,weekday:"short",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(new Date(iso));
 const fmtUnits = n => n === null || n === undefined || !Number.isFinite(Number(n)) ? "—" : `${Number(n)>=0?"+":""}${Number(n).toFixed(2)}u`;
 const fmtPct = n => n === null || n === undefined || !Number.isFinite(Number(n)) ? "—" : `${Number(n).toFixed(1)}%`;
 const record = s => s ? `${s.wins||0}-${s.losses||0}${s.pushes ? `-${s.pushes}` : ""}` : "—";
@@ -138,7 +141,7 @@ const record = s => s ? `${s.wins||0}-${s.losses||0}${s.pushes ? `-${s.pushes}` 
 function kickoffBucket(iso){
   const d=new Date(iso);
   if(Number.isNaN(d.getTime())) return "UNKNOWN";
-  const hour=d.getHours();
+  const hour=Number(new Intl.DateTimeFormat("en-US",{timeZone:integrity.ET,hour:"2-digit",hourCycle:"h23"}).format(d));
   if(hour<14) return "EARLY";
   if(hour<18) return "AFTERNOON";
   return "EVENING";
@@ -150,7 +153,7 @@ function matchesTimeFilter(g){
 
 function isPregameLocked(g){
   const kickoff=new Date(g?.kickoff).getTime();
-  return Number.isFinite(kickoff) && kickoff<=Date.now()+5*60*1000;
+  return !Number.isFinite(kickoff) || kickoff<=Date.now()+5*60*1000 || !pregameFresh || !integrity.freshness(lastPayload,g);
 }
 
 function formatCacheAge(ms){
@@ -279,6 +282,7 @@ function matchesShadowFilter(g){
 }
 
 function qualifiedPlayFor(g){
+  if(isPregameLocked(g))return {version:"EdgeHope Qualified Play v0.1",state:"PASS",score:0,reasons:["Pregame quote unavailable, stale or inside the safety buffer."]};
   const edge=Math.abs(Number(g?.edge||0));
   const line=Number(g?.marketLine);
   const systems=Number(g?.ratingSystemCount ?? (Array.isArray(g?.matchedSystems)?g.matchedSystems.length:0));
@@ -329,17 +333,17 @@ function matchesQualifiedFilter(g){
   return qualifiedPlayFor(g).state===currentQualifiedFilter;
 }
 
-const LIVE_CACHE_KEY="se-live-board-cache-v066";
+const LIVE_CACHE_KEY="se-live-board-cache-v110b4";
 const LIVE_CACHE_TTL_MS=5*60*1000;
 
 function readLiveCache(){
   try{
     const raw=localStorage.getItem(LIVE_CACHE_KEY); if(!raw) return null;
-    const cached=JSON.parse(raw); if(!cached?.savedAt||!cached?.payload) return null;
+    const cached=JSON.parse(raw); if(!cached?.savedAt||!cached?.payload||cached.endpoint!==settings.endpoint) return null;
     return cached;
   }catch{return null;}
 }
-function writeLiveCache(payload){ try{localStorage.setItem(LIVE_CACHE_KEY,JSON.stringify({savedAt:Date.now(),payload}));}catch{} }
+function writeLiveCache(payload){ try{localStorage.setItem(LIVE_CACHE_KEY,JSON.stringify({savedAt:Date.now(),endpoint:settings.endpoint,payload}));}catch{} }
 
 
 function liveSignalMeta(signal){
@@ -395,7 +399,7 @@ async function loadLiveGames(){
   $("liveStatus").textContent="Loading games already in progress…";
   try{
     if(!settings.liveEndpoint) throw new Error("Add the Live Edge Function URL in Settings.");
-    const r=await fetch(settings.liveEndpoint,{headers:{Accept:"application/json"},cache:"no-store"});
+    const r=await feed.request(settings.liveEndpoint,{headers:{Accept:"application/json"},cache:"no-store"});
     const payload=await r.json().catch(()=>({}));
     if(!r.ok||payload.error) throw new Error(payload.error||`Live Edge request failed (${r.status}).`);
     livePayload=payload;
@@ -410,6 +414,7 @@ async function loadLiveGames(){
     if(activeView==="live") $("statusText").textContent=liveStatusText;
   }catch(err){
     console.error(err);
+    liveGames=[];livePayload=null;
     liveStatusText=`Live Edge unavailable: ${err.message}`;
     $("liveStatus").textContent=liveStatusText;
     if(activeView==="live") $("statusText").textContent=liveStatusText;
@@ -446,7 +451,7 @@ function renderLive(){
     const lastPlay=g.lastPlay?`<div class="live-last-play">${escapeHtml(g.lastPlay)}</div>`:"";
     const movement=lm.movementFromPregameClose;
     const movementText=movement===null||movement===undefined?"—":`${Number(movement)>=0?"+":""}${Number(movement).toFixed(1)} pts`;
-    const canTrack=betmgm.available&&Number.isFinite(Number(lm.recommendedLine));
+    const canTrack=betmgm.available&&integrity.number(lm.recommendedLine)&&integrity.freshness(livePayload,g);
     const cautions=Array.isArray(lm.cautions)&&lm.cautions.length?`<div class="live-cautions">${lm.cautions.map(c=>`<span>⚠ ${escapeHtml(c)}</span>`).join("")}</div>`:"";
     return `<article class="live-game-card ${meta[1]}">
       <div class="live-score-row">
@@ -514,7 +519,7 @@ function populateBetTeamOptions(options,preferred){
 }
 
 function openLiveBet(id){
-  const g=liveGames.find(x=>String(x.gameId)===String(id)); if(!g||!g.betmgm?.available) return;
+  const g=liveGames.find(x=>String(x.gameId)===String(id)); if(!g||!g.betmgm?.available||!integrity.freshness(livePayload,g)) return;
   currentBetGame=g; currentBetKind="LIVE"; currentBetSport="CFB"; $("betGameId").value=g.gameId;
   const options=[
     {team:g.home,line:Number(g.betmgm.homeLine),price:g.betmgm.homePrice??-110},
@@ -534,7 +539,7 @@ function renderLiveBets(){
   $("liveUnitsRisked").textContent=`${rows.reduce((sum,b)=>sum+Number(b.units||0),0).toFixed(1)}u`;
   if(!rows.length){$("liveBetsTableWrap").innerHTML=`<div class="empty">No in-game BetMGM wagers tracked yet. Use “+ Bet Placed” on a live card.</div>`;return;}
   $("liveBetsTableWrap").innerHTML=`<table class="bets-table"><thead><tr><th>Time</th><th>Game</th><th>State</th><th>Side</th><th>Line</th><th>Stake</th><th>Result</th><th>Net</th><th>Live edge</th><th>Actions</th></tr></thead><tbody>${rows.map(b=>`<tr>
-    <td>${new Date(b.createdAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}</td><td>${escapeHtml(b.away)} @ ${escapeHtml(b.home)}</td><td>${escapeHtml(b.gameState||"LIVE")}<br><small>${escapeHtml(b.scoreAtBet||"")}</small></td><td>${escapeHtml(b.team)} ${fmtLine(b.line)}<br><small>${fmtPrice(b.price)}</small></td><td>${fmtLine(b.line)}</td><td>${Number(b.stake)>0?`$${Number(b.stake).toFixed(2)}`:`${Number(b.units).toFixed(1)}u`}</td><td>${resultPill(b)}</td><td>${["WIN","LOSS","PUSH"].includes(b.result)?fmtUnits(b.unitsProfit):"—"}</td><td>${b.edge===null||b.edge===undefined?"—":`${Number(b.edge)>=0?"+":""}${Number(b.edge).toFixed(1)}`}</td><td><div class="bet-row-actions">${String(b.result||"PENDING").toUpperCase()==="PENDING"&&normalizeSport(b.sport)!=="CFB"?`<button class="small-btn settle" onclick="openSettleBet('${escapeHtml(b.id)}')">Settle</button>`:""}<button class="small-btn" onclick="openEditBet('${escapeHtml(b.id)}')">Edit</button><button class="small-btn danger" onclick="deleteBet('${escapeHtml(b.id)}')">Delete</button></div></td>
+    <td>${new Date(b.createdAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}</td><td>${escapeHtml(b.away)} @ ${escapeHtml(b.home)}</td><td>${escapeHtml(b.gameState||"LIVE")}<br><small>${escapeHtml(b.scoreAtBet||"")}</small></td><td>${escapeHtml(b.team)} ${fmtLine(b.line)}<br><small>${fmtPrice(b.price)}</small></td><td>${fmtLine(b.line)}</td><td>${Number(b.stake)>0?`$${Number(b.stake).toFixed(2)}`:`${Number(b.units).toFixed(1)}u`}</td><td>${resultPill(b)}</td><td>${["WIN","LOSS","PUSH"].includes(b.result)?fmtUnits(b.unitsProfit):"—"}</td><td>${b.edge===null||b.edge===undefined?"—":`${Number(b.edge)>=0?"+":""}${Number(b.edge).toFixed(1)}`}</td><td><div class="bet-row-actions">${normalizeSport(b.sport)!=="CFB"?`<button class="small-btn settle" onclick="openSettleBet('${escapeHtml(b.id)}')">${b.result==="PENDING"?"Settle":"Correct score"}</button>`:""}<button class="small-btn" onclick="openEditBet('${escapeHtml(b.id)}')">Edit</button><button class="small-btn danger" onclick="deleteBet('${escapeHtml(b.id)}')">Delete</button></div></td>
   </tr>`).join("")}</tbody></table>`;
 }
 
@@ -545,7 +550,9 @@ function startLiveAutoRefresh(){
 }
 
 
-function cbbSignalClass(g){
+function marketUsable(g,payload){return settings.mode==="live"&&integrity.number(g.betmgmLine)&&integrity.number(g.betmgmPrice)&&Math.abs(Number(g.betmgmPrice))>=100&&integrity.freshness(payload,g)&&Date.parse(g.kickoff)>Date.now()+5*60*1000;}
+function cbbSignalClass(g,payload){
+  if(!marketUsable(g,payload))return "neutral";
   const v=Number(g?.marketValue ?? 0);
   if(v>=1) return "value";
   if(v>=0.5) return "watch";
@@ -557,18 +564,18 @@ function renderCbb(){
   const rows=Array.isArray(cbbGames)?cbbGames:[];
   $("cbbCount").textContent=rows.length;
   $("cbbNavCount").textContent=rows.length;
-  $("cbbValueCount").textContent=rows.filter(g=>Number(g.marketValue)>=1).length;
-  $("cbbWatchCount").textContent=rows.filter(g=>Number(g.marketValue)>=0.5&&Number(g.marketValue)<1).length;
+  $("cbbValueCount").textContent=rows.filter(g=>marketUsable(g,cbbPayload)&&Number(g.marketValue)>=1).length;
+  $("cbbWatchCount").textContent=rows.filter(g=>marketUsable(g,cbbPayload)&&Number(g.marketValue)>=0.5&&Number(g.marketValue)<1).length;
   $("cbbCredits").textContent=cbbPayload?.oddsApiUsage?.remaining ?? "—";
   if(!rows.length){board.innerHTML="";empty.classList.remove("hidden");return;}
   empty.classList.add("hidden");
   board.innerHTML=rows.map(g=>{
-    const cls=cbbSignalClass(g), value=Number(g.marketValue||0);
-    const signal=value>=1?"SPREAD ADVANTAGE":value>=0.5?"WATCH":"MARKET NEUTRAL";
+    const cls=cbbSignalClass(g,cbbPayload), value=Number(g.marketValue||0);
+    const signal=!marketUsable(g,cbbPayload)?"STALE / UNVERIFIED — TRACK ONLY":value>=1?"SPREAD ADVANTAGE":value>=0.5?"WATCH":"MARKET NEUTRAL";
     const books=Number(g.consensusBookCount||0);
     return `<article class="cbb-game-card ${cls}">
       <div class="cbb-matchup">
-        <div class="cbb-time">${fmtTime(g.kickoff)}</div>
+        <div class="cbb-time">${fmtTime(g.kickoff)} • slate ${integrity.easternDay(g.kickoff)} • quote ${escapeHtml(fmtStamp(g.betmgmLastUpdate))}</div>
         <h3>${escapeHtml(g.away)} <span>@</span> ${escapeHtml(g.home)}</h3>
         <div class="cbb-side">${escapeHtml(g.recommendedTeam||"")} ${fmtLine(g.betmgmLine)} <small>${fmtPrice(g.betmgmPrice??-110)}</small></div>
       </div>
@@ -579,7 +586,7 @@ function renderCbb(){
       </div>
       <div class="cbb-signal ${cls}">${signal}</div>
       <p class="cbb-note">${escapeHtml(g.note||"Market-only prototype. Use matchup research before placing a wager.")}</p>
-      <div class="card-actions"><button class="small-btn" onclick="openCbbWhy('${escapeHtml(g.id)}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button><button class="small-btn bet" onclick="openCbbBet('${escapeHtml(g.id)}')">+ Bet Placed</button></div>
+      <div class="card-actions"><button class="small-btn" onclick="openCbbWhy('${escapeHtml(g.id)}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button>${marketUsable(g,cbbPayload)?`<button class="small-btn bet" onclick="openCbbBet('${escapeHtml(g.id)}')">+ Bet Placed</button>`:`<button class="small-btn locked" disabled>Quote unavailable</button>`}</div>
     </article>`;
   }).join("");
 }
@@ -595,7 +602,7 @@ async function loadCbbGames(){
     }else{
       const endpoint=settings.cbbEndpoint||CBB_ENDPOINT;
       if(!endpoint) throw new Error("Add the CBB Edge Function URL in Settings.");
-      const r=await fetch(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
+      const r=await feed.request(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
       const payload=await r.json().catch(()=>({}));
       if(!r.ok||payload.error) throw new Error(payload.error||`CBB request failed (${r.status}).`);
       cbbPayload=payload;
@@ -603,9 +610,9 @@ async function loadCbbGames(){
     cbbGames=Array.isArray(cbbPayload?.games)?cbbPayload.games:[];
     cbbStatusText=`${cbbPayload?.modelVersion||"CBB Market Lab"} • ${cbbGames.length} games • market-only prototype`;
     if(status) status.textContent=cbbStatusText;
-    renderCbb();
+    renderCbb();renderBets();
   }catch(err){
-    cbbGames=[]; cbbPayload=null; renderCbb();
+    cbbGames=[]; cbbPayload=null; renderCbb();renderBets();
     cbbStatusText=`⚠ CBB Lab unavailable: ${err.message||err}`;
     if(status) status.textContent=cbbStatusText;
   }
@@ -613,7 +620,7 @@ async function loadCbbGames(){
 
 function openCbbWhy(id){
   const g=cbbGames.find(x=>String(x.id)===String(id)); if(!g) return;
-  const copy=proWhyCopy("CBB",g);
+  const copy=marketUsable(g,cbbPayload)?proWhyCopy("CBB",g):{why:"The source quote is missing, expired or outside the pregame window.",caution:"Do not treat the displayed historical number as a current price.",verdict:"TRACK ONLY"};
   const value=Number((g.lineAdvantage ?? g.marketValue) || 0);
   $("dialogTitle").textContent=`${g.away} @ ${g.home}`;
   $("dialogBody").innerHTML=`<div class="pick5-why">
@@ -633,10 +640,10 @@ function openCbbWhy(id){
 window.openCbbWhy=openCbbWhy;
 
 function openCbbBet(id){
-  const g=cbbGames.find(x=>String(x.id)===String(id)); if(!g) return;
+  const g=cbbGames.find(x=>String(x.id)===String(id)); if(!g||!marketUsable(g,cbbPayload)) return;
   currentBetGame=g; currentBetKind="PREGAME"; currentBetSport="CBB";
   $("betDialogTitle").textContent=`CBB • ${g.away} @ ${g.home}`;
-  $("betTeam").innerHTML=[g.away,g.home].map(team=>`<option value="${escapeHtml(team)}" ${team===g.recommendedTeam?"selected":""}>${escapeHtml(team)}</option>`).join("");
+  populateBetTeamOptions([{team:g.recommendedTeam,line:g.betmgmLine,price:g.betmgmPrice}],g.recommendedTeam);
   $("betLine").value=Number(g.betmgmLine??0);
   $("betPrice").value=Number(g.betmgmPrice??-110);
   $("betUnits").value="1"; $("betStake").value=""; $("betNotes").value="";
@@ -740,7 +747,7 @@ function proWhyCopy(sport,g){
 function openProWhy(sport,id){
   const state=proMarketState(sport);
   const g=state.games.find(x=>String(x.id)===String(id)); if(!g) return;
-  const copy=proWhyCopy(sport,g);
+  const copy=marketUsable(g,state.payload)?proWhyCopy(sport,g):{why:"Quote is stale or unverified.",caution:"Refresh before interpreting this price.",verdict:"TRACK ONLY"};
   $("dialogTitle").textContent=`${g.away} @ ${g.home}`;
   $("dialogBody").innerHTML=`<div class="pick5-why">
     <div class="pick5-why-block"><span>WHY I LEAN THIS WAY</span><p>${escapeHtml(copy.why)}</p></div>
@@ -765,14 +772,14 @@ function renderProMarket(sport){
   const board=$(cfg.boardId), empty=$(cfg.emptyId); if(!board||!empty) return;
   $(cfg.countId).textContent=rows.length;
   $(cfg.navId).textContent=rows.length;
-  $(cfg.valueId).textContent=rows.filter(g=>Number(g.marketValue)>=1).length;
-  $(cfg.watchId).textContent=rows.filter(g=>Number(g.marketValue)>=0.5&&Number(g.marketValue)<1).length;
+  $(cfg.valueId).textContent=rows.filter(g=>marketUsable(g,state.payload)&&Number(g.marketValue)>=1).length;
+  $(cfg.watchId).textContent=rows.filter(g=>marketUsable(g,state.payload)&&Number(g.marketValue)>=0.5&&Number(g.marketValue)<1).length;
   $(cfg.creditsId).textContent=state.payload?.oddsApiUsage?.remaining ?? "—";
   if(!rows.length){board.innerHTML="";empty.classList.remove("hidden");return;}
   empty.classList.add("hidden");
   board.innerHTML=rows.map(g=>{
-    const cls=cbbSignalClass(g), value=Number(g.marketValue||0);
-    const signal=value>=1?"SPREAD ADVANTAGE":value>=0.5?"WATCH":"MARKET NEUTRAL";
+    const cls=cbbSignalClass(g,state.payload), value=Number(g.marketValue||0);
+    const signal=!marketUsable(g,state.payload)?"STALE / UNVERIFIED — TRACK ONLY":value>=1?"SPREAD ADVANTAGE":value>=0.5?"WATCH":"MARKET NEUTRAL";
     return `<article class="cbb-game-card ${cls}">
       <div class="cbb-matchup"><div class="cbb-time">${fmtTime(g.kickoff)}</div><h3>${escapeHtml(g.away)} <span>@</span> ${escapeHtml(g.home)}</h3>
       <div class="cbb-side">${escapeHtml(g.recommendedTeam||"")} ${fmtLine(g.betmgmLine)} <small>${fmtPrice(g.betmgmPrice??-110)}</small></div></div>
@@ -783,7 +790,7 @@ function renderProMarket(sport){
       </div>
       <div class="cbb-signal ${cls}">${signal}</div>
       <p class="cbb-note">${escapeHtml(g.note||"Market-only prototype.")}</p>
-      <div class="card-actions"><button class="small-btn" onclick="openProWhy('${cfg.sport}','${escapeHtml(g.id)}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button><button class="small-btn bet" onclick="openProBet('${cfg.sport}','${escapeHtml(g.id)}')">+ Bet Placed</button></div>
+      <div class="card-actions"><button class="small-btn" onclick="openProWhy('${cfg.sport}','${escapeHtml(g.id)}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button>${marketUsable(g,state.payload)?`<button class="small-btn bet" onclick="openProBet('${cfg.sport}','${escapeHtml(g.id)}')">+ Bet Placed</button>`:`<button class="small-btn locked" disabled>Quote unavailable</button>`}</div>
     </article>`;
   }).join("");
 }
@@ -796,7 +803,7 @@ async function loadProMarket(sport){
     if(settings.mode!=="live"){
       payload={modelVersion:`EdgeHope ${cfg.label} Market Lab v0.1`,oddsApiUsage:{remaining:"demo"},games:[]};
     }else{
-      const r=await fetch(cfg.endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
+      const r=await feed.request(cfg.endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
       payload=await r.json().catch(()=>({}));
       if(!r.ok||payload.error) throw new Error(payload.error||`${cfg.label} request failed (${r.status}).`);
     }
@@ -804,20 +811,20 @@ async function loadProMarket(sport){
     const statusText=`${payload?.modelVersion||cfg.label+" Market Lab"} • ${rows.length} games • market-only prototype`;
     setProMarketState(cfg.sport,{games:rows,payload,status:statusText});
     if(status) status.textContent=statusText;
-    renderProMarket(cfg.sport);
+    renderProMarket(cfg.sport);renderBets();
   }catch(err){
     setProMarketState(cfg.sport,{games:[],payload:null,status:`⚠ ${cfg.label} Lab unavailable: ${err.message||err}`});
     if(status) status.textContent=proMarketState(cfg.sport).status;
-    renderProMarket(cfg.sport);
+    renderProMarket(cfg.sport);renderBets();
   }
 }
 
 function openProBet(sport,id){
   const cfg=proMarketConfig(sport), state=proMarketState(sport);
-  const g=state.games.find(x=>String(x.id)===String(id)); if(!g) return;
+  const g=state.games.find(x=>String(x.id)===String(id)); if(!g||!marketUsable(g,state.payload)) return;
   currentBetGame=g; currentBetKind="PREGAME"; currentBetSport=cfg.sport;
   $("betDialogTitle").textContent=`${cfg.sport} • ${g.away} @ ${g.home}`;
-  $("betTeam").innerHTML=[g.away,g.home].map(team=>`<option value="${escapeHtml(team)}" ${team===g.recommendedTeam?"selected":""}>${escapeHtml(team)}</option>`).join("");
+  populateBetTeamOptions([{team:g.recommendedTeam,line:g.betmgmLine,price:g.betmgmPrice}],g.recommendedTeam);
   $("betLine").value=Number(g.betmgmLine??0);
   $("betPrice").value=Number(g.betmgmPrice??-110);
   $("betUnits").value="1"; $("betStake").value=""; $("betNotes").value="";
@@ -872,12 +879,14 @@ async function loadGames(){
   $("refreshBtn").disabled=true;
   $("statusText").textContent=settings.mode==="live"?"Loading BetMGM spread board…":"Demo mode is active.";
 
-  const cached=settings.mode==="live"?readLiveCache():null;
+  const cached=settings.mode==="live"&&!feed.isRetired(settings.endpoint)?readLiveCache():null;
+  pregameFresh=false;
   const cacheAge=cached?Date.now()-cached.savedAt:Infinity;
 
   try{
     if(settings.mode==="live"){
       if(!settings.endpoint) throw new Error("Add the Supabase Edge Function URL in Settings.");
+      if(feed.isRetired(settings.endpoint))throw new Error("Provider endpoint retired (410). Update its URL in Settings.");
 
       let payload=null, source="live";
 
@@ -887,7 +896,7 @@ async function loadGames(){
         source="cache";
       }else{
         try{
-          const r=await fetch(settings.endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
+          const r=await feed.request(settings.endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
           payload=await r.json().catch(()=>({}));
           if(!r.ok) throw new Error(payload.error||`Live data request failed (${r.status}).`);
           if(payload.error) throw new Error(payload.error);
@@ -895,6 +904,7 @@ async function loadGames(){
         }catch(fetchError){
           // Hardening v0.6.3: never replace a previously good board with demo
           // data just because the live provider has a temporary outage.
+          if(fetchError.status===410){localStorage.removeItem(LIVE_CACHE_KEY);throw fetchError;}
           if(cached?.payload&&Array.isArray(cached.payload.games)){
             payload=cached.payload;
             source="stale";
@@ -906,13 +916,14 @@ async function loadGames(){
       }
 
       lastPayload=payload;
+      pregameFresh=source!=="stale"&&!payload.cache?.stale&&integrity.freshStamp(payload.generatedAt);
       games=Array.isArray(payload.games)?payload.games:[];
 
       const credits=payload.oddsApiUsage?.remaining;
       const creditText=credits!==null&&credits!==undefined?` • ${credits} odds credits left`:"";
 
-      if(source==="stale"){
-        $("statusText").textContent=`⚠ Live odds temporarily unavailable • showing last successful board (${formatCacheAge(cacheAge)}) • ${games.length} games${creditText}`;
+      if(source==="stale"||!pregameFresh){
+        $("statusText").textContent=`⚠ Live odds stale/unverified • showing research-only board (${formatCacheAge(cacheAge)}) • ${games.length} games${creditText}`;
       }else{
         const ageText=source==="cache"?` • cached ${Math.max(0,Math.floor(cacheAge/1000))}s ago`:" • fresh pull";
         $("statusText").textContent=`Live board • ${payload.modelVersion||"model"} • ${games.length} games${ageText}${creditText}`;
@@ -924,9 +935,9 @@ async function loadGames(){
     }
   }catch(err){
     console.error(err);
-    games=DEMO_GAMES;
+    games=[];
     lastPayload=null;
-    $("statusText").textContent=`${err.message} No prior live board was available, so demo data is shown.`;
+    $("statusText").textContent=`⚠ ${err.message} No current live board available.`;
   }finally{
     if(activeView==="pregame") pregameStatusText=$("statusText").textContent;
     $("refreshBtn").disabled=false;
@@ -944,7 +955,7 @@ async function loadPerformance(){
     return;
   }
   try{
-    const r=await fetch(PERFORMANCE_ENDPOINT,{headers:{Accept:"application/json"},cache:"no-store"});
+    const r=await feed.request(PERFORMANCE_ENDPOINT,{headers:{Accept:"application/json"},cache:"no-store"});
     const payload=await r.json().catch(()=>({}));
     if(!r.ok||payload.error) throw new Error(payload.error||`Performance request failed (${r.status}).`);
     performance=payload;
@@ -1243,13 +1254,13 @@ function render(){
       <div class="matchup">
         <strong>${escapeHtml(g.away)} @ ${escapeHtml(g.home)}</strong>
         <span>${fmtTime(g.kickoff)} • BetMGM ${fmtPrice(g.marketPrice??-110)} • Models: ${escapeHtml(systems)}</span>
-        <div class="market-row">${locked?`<span class="market-chip caution">🔒 PREGAME CARD LOCKED</span>`:""} ${qualifiedChip(g)} ${shadowChip(g)} ${marketChip(g)} <span class="consensus-text">Consensus ${consensus}${g.marketConsensus?.bookCount?` (${g.marketConsensus.bookCount} books)`:""}</span>${movementChip(g)}</div>
+        <div class="market-row">${locked?`<span class="market-chip caution">🔒 PREGAME / STALE QUOTE LOCKED</span>`:""} ${locked?"":qualifiedChip(g)} ${shadowChip(g)} ${marketChip(g)} <span class="consensus-text">Consensus ${consensus}${g.marketConsensus?.bookCount?` (${g.marketConsensus.bookCount} books)`:""}</span>${movementChip(g)}</div>
       </div>
       <div class="metric"><label>Best side</label><strong>${escapeHtml(g.recommendedTeam)}</strong></div>
       <div class="metric"><label>BetMGM</label><strong>${fmtLine(g.marketLine)}</strong></div>
       <div class="metric"><label>Our line</label><strong>${fmtLine(g.projectedLine)}</strong></div>
       <div class="metric"><label>Edge</label><strong class="edge-positive">+${Math.abs(Number(g.edge||0)).toFixed(1)}</strong></div>
-      <div class="rating"><span class="badge ${escapeHtml(g.classification)}">${badgeText(g.classification)} ${Math.round(Number(g.edgeScore||0))}</span></div>
+      <div class="rating"><span class="badge ${locked?"PASS":escapeHtml(g.classification)}">${locked?"TRACK ONLY":badgeText(g.classification)+" "+Math.round(Number(g.edgeScore||0))}</span></div>
       <div class="card-actions"><button class="small-btn" onclick="openWhy('${g.id}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button>${locked?`<button class="small-btn locked" disabled>🔒 Locked</button>`:`<button class="small-btn bet" onclick="openBet('${g.id}')">+ Bet Placed</button>`}</div>
     </article>`;
   }).join("");
@@ -1257,9 +1268,9 @@ function render(){
   $("emptyState").classList.toggle("hidden",shown.length>0);
   $("gamesCount").textContent=games.length;
   $("passCount").textContent=games.filter(g=>g.classification==="PASS").length;
-  $("playableCount").textContent=games.filter(g=>g.classification==="PLAYABLE").length;
-  $("strongCount").textContent=games.filter(g=>g.classification==="STRONG").length;
-  $("qualifiedCount").textContent=games.filter(g=>qualifiedPlayFor(g).state==="QUALIFIED").length;
+  $("playableCount").textContent=games.filter(g=>!isPregameLocked(g)&&g.classification==="PLAYABLE").length;
+  $("strongCount").textContent=games.filter(g=>!isPregameLocked(g)&&g.classification==="STRONG").length;
+  $("qualifiedCount").textContent=games.filter(g=>!isPregameLocked(g)&&qualifiedPlayFor(g).state==="QUALIFIED").length;
   renderBets();
 }
 
@@ -1268,7 +1279,7 @@ function badgeText(c){ return ({STRONG:"🔥 STRONG",PLAYABLE:"🟢 PLAYABLE",LE
 function fmtStamp(value){
   if(!value) return "—";
   const d=new Date(value);
-  return Number.isNaN(d.getTime())?"—":d.toLocaleString();
+  return Number.isNaN(d.getTime())?"—":d.toLocaleString("en-US",{timeZone:integrity.ET,timeZoneName:"short"});
 }
 function americanImpliedPct(price){
   const p=Number(price);
@@ -1407,7 +1418,7 @@ window.openWhy=openWhy;
 function openBet(id){
   const g=games.find(x=>x.id===id); if(!g) return;
   if(isPregameLocked(g)){
-    alert("This game has started or is inside the 5-minute pregame safety buffer. Use the LIVE EDGE tab for in-game tracking.");
+    alert("Pregame quote is stale, unavailable, or the game is inside the 5-minute safety buffer. Refresh or use Manual Bet to record an actual ticket.");
     return;
   }
   currentBetGame=g; currentBetKind="PREGAME"; currentBetSport="CFB"; $("betGameId").value=g.id;
@@ -1432,7 +1443,7 @@ function sameKickoffMinute(a,b){
 }
 function manualGameId(away,home,kickoff,sport="CFB"){
   const slug=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,36);
-  const day=kickoff?String(kickoff).slice(0,10):new Date().toISOString().slice(0,10);
+  const day=integrity.easternDay(kickoff||Date.now());
   return `manual-${normalizeSport(sport).toLowerCase()}-${slug(away)}-${slug(home)}-${day}`;
 }
 function updateManualSportHint(){
@@ -1443,7 +1454,7 @@ function updateManualSportHint(){
     :`${sportMeta(s).label} wagers sync across devices now. Until its automatic grader is ready, use Settle after the game ends.`;
 }
 function openManualBet(){
-  $("manualSport").value="CFB";
+  $("manualSport").value="CFB"; $("manualMarket").value="SPREAD";
   $("manualCompetition").value="";
   updateManualSportHint();
   $("manualBetKind").value="PREGAME";
@@ -2543,7 +2554,8 @@ async function syncCloudLedger({reason="manual"}={}){
     for(const b of cloud) map.set(String(b.id),b);
     for(const b of local){
       const k=String(b.id),existing=map.get(k);
-      if(!existing || betModifiedAt(b)>=Math.max(betModifiedAt(existing),new Date(existing.cloudUpdatedAt||0).getTime())) map.set(k,b);
+      if(!existing || betModifiedAt(b)>=Math.max(betModifiedAt(existing),new Date(existing.cloudUpdatedAt||0).getTime())) map.set(k,integrity.preserveReceipt(b,existing));
+      else map.set(k,integrity.preserveReceipt(existing,b));
     }
     const merged=[...map.values()].sort((a,b)=>new Date(b.createdAt||b.kickoff||0)-new Date(a.createdAt||a.kickoff||0));
     localStorage.setItem("se-bets",JSON.stringify(merged));renderBets();renderLiveBets();renderBetMgmPerformance();
@@ -2612,6 +2624,7 @@ function getBets(){
       const normalized=normalizeSport(b.sport);
       if(b.sport!==normalized){b.sport=normalized;changed=true;}
       if(!b.market){b.market="SPREAD";changed=true;}
+      if(!b.originalReceipt){integrity.capture(b);b.originalReceipt.legacyBaseline=true;changed=true;}
     });
     if(changed)localStorage.setItem("se-bets",JSON.stringify(rows));
     return rows;
@@ -2619,7 +2632,7 @@ function getBets(){
 }
 function saveBets(bets,{skipCloud=false}={}){
   const now=new Date().toISOString();
-  bets.forEach(b=>{if(!b.updatedAt)b.updatedAt=now;});
+  bets.forEach(b=>{if(!b.updatedAt)b.updatedAt=now;integrity.capture(b);});
   localStorage.setItem("se-bets",JSON.stringify(bets));
   renderBets(); renderLiveBets(); renderBetMgmPerformance();
   if(!skipCloud)scheduleCloudPush();
@@ -2664,17 +2677,26 @@ function resultPill(b){
   if(r==="PUSH")return `<span class="result-pill push">PUSH</span>`;
   return `<span class="result-pill pending">PENDING</span>`;
 }
+function receiptComparisonHtml(b){
+  const original=b.originalReceipt; if(!original)return "";
+  const state=normalizeSport(b.sport)==="CBB"?{games:cbbGames,payload:cbbPayload}:["NFL","NBA"].includes(normalizeSport(b.sport))?proMarketState(b.sport):null;
+  const q=state&&b.market==="SPREAD"?integrity.latestQuote(b,state.games,state.payload):null;
+  return `<small style="display:block">${original.legacyBaseline?"Legacy baseline":"Recorded"} ${fmtLine(original.line)} (${fmtPrice(original.price)}) • ${escapeHtml(fmtStamp(original.recordedAt))}</small>${state?`<small style="display:block">Latest ${q?`${fmtLine(q.line)} (${fmtPrice(q.price)}) • ${escapeHtml(fmtStamp(q.observedAt))}`:"not verified"}</small>`:""}${b.gradeHistory?.length?`<details><summary>${b.gradeHistory.length} prior grade(s)</summary>${b.gradeHistory.map(h=>`<small style="display:block">${escapeHtml(h.result)} • ${escapeHtml(h.finalScore||"Score unavailable")} • ${escapeHtml(fmtStamp(h.gradedAt))}</small>`).join("")}</details>`:""}`;
+}
+function renderCbbValidation(){const el=$("cbbValidation");if(!el)return;const v=integrity.validation(getBets());el.textContent=`Prospective market receipts: ${v.recorded} • ${v.wins}-${v.losses}-${v.pushes} • ${v.pending} pending. Market-only evidence, not predictive-model accuracy. Older or edited receipts excluded.`;}
 function renderBets(){
+  renderCbbValidation();
   const bets=getBets(); $("betCount").textContent=bets.length;
   $("unitsRisked").textContent=`${bets.reduce((sum,b)=>sum+Number(b.units||0),0).toFixed(1)}u`;
   const visible=currentLedgerSportFilter==="ALL"?bets:bets.filter(b=>normalizeSport(b.sport)===currentLedgerSportFilter);
   if(!bets.length){$("betsTableWrap").innerHTML=`<div class="empty">No sportsbook wagers tracked yet. Add one from the CFB board or use Manual Bet for CFB, NFL, CBB, NBA, or International Basketball.</div>`;return;}
   if(!visible.length){$("betsTableWrap").innerHTML=`<div class="empty">No ${escapeHtml(currentLedgerSportFilter)} wagers are in your ledger yet.</div>`;return;}
   $("betsTableWrap").innerHTML=`<table class="bets-table personal-bets-table"><thead><tr><th>Date</th><th>Sport</th><th>Type</th><th>Game</th><th>Side</th><th>Line</th><th>Odds</th><th>Stake</th><th>Result</th><th>Net</th><th>Edge</th><th>Actions</th></tr></thead><tbody>${visible.map(b=>`<tr>
-    <td>${new Date(b.createdAt).toLocaleDateString()}</td><td>${sportBadge(b.sport)}</td><td>${escapeHtml(b.kind||"PREGAME")}${b.manualEntry?`<br><small>MANUAL</small>`:""}</td><td>${escapeHtml(b.away)} @ ${escapeHtml(b.home)}${b.competition?`<br><small>${escapeHtml(b.competition)}</small>`:""}</td><td>${escapeHtml(b.team)}</td><td>${fmtLine(b.line)}</td><td>${fmtPrice(b.price)}</td><td>${Number(b.stake)>0?`$${Number(b.stake).toFixed(2)}`:"—"}</td><td>${resultPill(b)}</td><td>${["WIN","LOSS","PUSH"].includes(b.result)?`${fmtUnits(b.unitsProfit)}${Number.isFinite(Number(b.dollarsProfit))?`<br><small>${Number(b.dollarsProfit)<0?"-":""}$${Math.abs(Number(b.dollarsProfit)).toFixed(2)}</small>`:""}`:"—"}</td><td>${b.edge===null||b.edge===undefined?"—":`${Number(b.edge)>=0?"+":""}${Number(b.edge).toFixed(1)}`}</td><td><div class="bet-row-actions">${String(b.result||"PENDING").toUpperCase()==="PENDING"&&normalizeSport(b.sport)!=="CFB"?`<button class="small-btn settle" onclick="openSettleBet('${escapeHtml(b.id)}')">Settle</button>`:""}<button class="small-btn" onclick="openEditBet('${escapeHtml(b.id)}')">Edit</button><button class="small-btn danger" onclick="deleteBet('${escapeHtml(b.id)}')">Delete</button></div></td>
+    <td>${integrity.easternDay(b.createdAt)||"—"}</td><td>${sportBadge(b.sport)}</td><td>${escapeHtml(b.kind||"PREGAME")} · ${escapeHtml(b.market||"SPREAD")}${b.manualEntry?`<br><small>MANUAL</small>`:""}</td><td>${escapeHtml(b.away)} @ ${escapeHtml(b.home)}${b.competition?`<br><small>${escapeHtml(b.competition)}</small>`:""}</td><td>${escapeHtml(b.team)}</td><td>${fmtLine(b.line)}${receiptComparisonHtml(b)}</td><td>${fmtPrice(b.price)}</td><td>${Number(b.stake)>0?`$${Number(b.stake).toFixed(2)}`:"—"}</td><td>${resultPill(b)}</td><td>${["WIN","LOSS","PUSH"].includes(b.result)?`${fmtUnits(b.unitsProfit)}${Number.isFinite(Number(b.dollarsProfit))?`<br><small>${Number(b.dollarsProfit)<0?"-":""}$${Math.abs(Number(b.dollarsProfit)).toFixed(2)}</small>`:""}`:"—"}</td><td>${b.edge===null||b.edge===undefined?"—":`${Number(b.edge)>=0?"+":""}${Number(b.edge).toFixed(1)}`}</td><td><div class="bet-row-actions">${normalizeSport(b.sport)!=="CFB"?`<button class="small-btn settle" onclick="openSettleBet('${escapeHtml(b.id)}')">Settle</button>`:""}<button class="small-btn" onclick="openEditBet('${escapeHtml(b.id)}')">Edit</button><button class="small-btn danger" onclick="deleteBet('${escapeHtml(b.id)}')">Delete</button></div></td>
   </tr>`).join("")}</tbody></table>`;
 }
 function clearBetGrade(b){
+  integrity.rememberGrade(b);
   b.result="PENDING";
   for(const key of ["atsMargin","unitsProfit","dollarsProfit","finalScore","closingLine","clv","gradedAt","gradeSource"]) delete b[key];
 }
@@ -2693,22 +2715,7 @@ function openSettleBet(id){
 }
 window.openSettleBet=openSettleBet;
 
-function gradeSpreadFromFinalScore(b,awayScore,homeScore){
-  const away=Number(awayScore),home=Number(homeScore),line=Number(b.line);
-  if(!Number.isFinite(away)||!Number.isFinite(home)||!Number.isFinite(line)) throw new Error("Enter valid final scores.");
-  let teamMargin=null;
-  if(teamNamesMatch(b.team,b.away)) teamMargin=away-home;
-  else if(teamNamesMatch(b.team,b.home)) teamMargin=home-away;
-  else throw new Error("Bet side does not match the stored away/home team. Edit the wager first.");
-  const atsMargin=teamMargin+line;
-  const result=Math.abs(atsMargin)<0.0001?"PUSH":atsMargin>0?"WIN":"LOSS";
-  const units=Number(b.units)||0,stake=Number(b.stake);
-  const unitsProfit=result==="WIN"?americanWinProfit(units,b.price):result==="LOSS"?-units:0;
-  const dollarsProfit=Number.isFinite(stake)&&stake>0
-    ?(result==="WIN"?americanWinProfit(stake,b.price):result==="LOSS"?-stake:0)
-    :null;
-  return {result,atsMargin,unitsProfit,dollarsProfit};
-}
+function gradeSpreadFromFinalScore(b,awayScore,homeScore){return integrity.grade(b,awayScore,homeScore);}
 
 function deleteBet(id){
   const bets=getBets(), b=bets.find(x=>String(x.id)===String(id));
@@ -2727,7 +2734,7 @@ function syncEditBetKind(){
 function openEditBet(id){
   const b=getBets().find(x=>String(x.id)===String(id)); if(!b)return;
   currentEditingBetId=String(b.id);
-  $("editBetId").value=b.id; $("editSport").value=normalizeSport(b.sport); $("editCompetition").value=b.competition||""; $("editBetKind").value=b.kind==="LIVE"?"LIVE":"PREGAME";
+  $("editBetId").value=b.id; $("editSport").value=normalizeSport(b.sport); $("editMarket").value=b.market||"SPREAD"; $("editCompetition").value=b.competition||""; $("editBetKind").value=b.kind==="LIVE"?"LIVE":"PREGAME";
   $("editAway").value=b.away||""; $("editHome").value=b.home||""; $("editTeam").value=b.team||"";
   $("editLine").value=Number.isFinite(Number(b.line))?Number(b.line):""; $("editPrice").value=Number.isFinite(Number(b.price))?Number(b.price):-110;
   $("editUnits").value=Number.isFinite(Number(b.units))?Number(b.units):1; $("editStake").value=Number.isFinite(Number(b.stake))&&Number(b.stake)>0?Number(b.stake):"";
@@ -2750,7 +2757,7 @@ async function checkBetResults(){
   btn.disabled=true; status.textContent=`Checking ${cfbBets.length} CFB wager${cfbBets.length===1?"":"s"}…`;
   try{
     const payload=cfbBets.map(b=>({id:b.id,sport:"CFB",market:b.market||"SPREAD",kind:b.kind,gameId:b.gameId,cfbdGameId:b.cfbdGameId,season:b.season,week:b.week,kickoff:b.kickoff,team:b.team,line:b.line,price:b.price,units:b.units,stake:b.stake,away:b.away,home:b.home}));
-    const res=await fetch(BET_CHECK_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bets:payload})});
+    const res=await feed.request(BET_CHECK_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({bets:payload})});
     const data=await res.json();
     if(!res.ok)throw new Error(data?.error||`Result check failed (${res.status})`);
     const byId=new Map((data.results||[]).map(r=>[String(r.id),r]));
@@ -2759,7 +2766,8 @@ async function checkBetResults(){
       if(normalizeSport(b.sport)!=="CFB") return;
       const r=byId.get(String(b.id)); if(!r||r.status!=="GRADED")return;
       if(!["WIN","LOSS","PUSH"].includes(b.result))newly++;
-      b.result=r.result; b.atsMargin=r.atsMargin; b.unitsProfit=r.unitsProfit; b.dollarsProfit=r.dollarsProfit; b.finalScore=r.finalScore; b.closingLine=r.closingLine; b.clv=r.clv; b.gradedAt=r.gradedAt; b.gradeSource=r.source;
+      if(b.result!==r.result||b.finalScore!==r.finalScore)integrity.rememberGrade(b);
+      b.updatedAt=new Date().toISOString();b.result=r.result; b.atsMargin=r.atsMargin; b.unitsProfit=r.unitsProfit; b.dollarsProfit=r.dollarsProfit; b.finalScore=r.finalScore; b.closingLine=r.closingLine; b.clv=r.clv; b.gradedAt=r.gradedAt; b.gradeSource=r.source;
     });
     saveBets(bets);
     status.textContent=`CFB checker: ${data.checked||cfbBets.length} checked • ${data.graded||0} completed • ${data.pending||0} pending${newly?` • ${newly} newly graded`:""}${futureSportCount?` • ${futureSportCount} NFL/CBB/NBA/INTL tracked separately`:""}.`;
@@ -2820,7 +2828,7 @@ $("betSlipImportForm").addEventListener("submit",e=>{
 
 $("manualBetForm").addEventListener("submit",e=>{
   e.preventDefault();
-  const sport=normalizeSport($("manualSport").value);
+  const sport=normalizeSport($("manualSport").value), market=$("manualMarket").value;
   const competition=$("manualCompetition").value.trim();
   const kind=$("manualBetKind").value==="LIVE"?"LIVE":"PREGAME";
   const away=$("manualAway").value.trim(), home=$("manualHome").value.trim(), team=$("manualTeam").value.trim();
@@ -2834,9 +2842,10 @@ $("manualBetForm").addEventListener("submit",e=>{
   if(Number.isNaN(kickoffDate.getTime())){alert("Please enter a valid game date/time.");return;}
   const kickoff=kickoffDate.toISOString();
   const season=kickoffDate.getFullYear();
+  if(market==="TOTAL"&&(sport==="CFB"||!["OVER","UNDER"].includes(team.toUpperCase())||line<=0)){alert("Totals currently require a non-CFB sport, Over or Under, and a positive total.");return;}
   const bets=getBets();
   bets.unshift({
-    id:makeBetId(),sport,competition:competition||null,market:"SPREAD",kind,result:"PENDING",manualEntry:true,createdAt:new Date().toISOString(),
+    id:makeBetId(),sport,competition:competition||null,market,kind,result:"PENDING",manualEntry:true,createdAt:new Date().toISOString(),
     gameId:manualGameId(away,home,kickoff,sport),cfbdGameId:null,season,week:null,kickoff,
     away,home,team,line,price,units,stake,
     edge:null,projectedLine:null,classification:"MANUAL",
@@ -2862,8 +2871,10 @@ $("settleBetForm").addEventListener("submit",e=>{
   const id=$("settleBetId").value,bets=getBets(),idx=bets.findIndex(b=>String(b.id)===String(id));
   if(idx<0){alert("That wager could not be found.");return;}
   const b=bets[idx],awayScore=Number($("settleAwayScore").value),homeScore=Number($("settleHomeScore").value);
+  if(Date.parse(b.kickoff)>Date.now()){alert("This game has not started. Only enter a verified final score.");return;}
   try{
     const grade=gradeSpreadFromFinalScore(b,awayScore,homeScore);
+    if(b.result!==grade.result||b.finalScore!==`${b.away} ${awayScore} - ${b.home} ${homeScore}`)integrity.rememberGrade(b);
     b.result=grade.result;
     b.atsMargin=grade.atsMargin;
     b.unitsProfit=grade.unitsProfit;
@@ -2883,17 +2894,18 @@ $("editBetForm").addEventListener("submit",e=>{
   e.preventDefault();
   const id=$("editBetId").value||currentEditingBetId, bets=getBets(), idx=bets.findIndex(b=>String(b.id)===String(id));
   if(idx<0){alert("That wager could not be found.");return;}
-  const b=bets[idx], old={sport:normalizeSport(b.sport),kind:b.kind,away:b.away,home:b.home,team:b.team,line:Number(b.line),price:Number(b.price),units:Number(b.units),stake:b.stake===null||b.stake===undefined?null:Number(b.stake),kickoff:b.kickoff};
-  const sport=normalizeSport($("editSport").value), competition=$("editCompetition").value.trim(), kind=$("editBetKind").value==="LIVE"?"LIVE":"PREGAME", away=$("editAway").value.trim(), home=$("editHome").value.trim(), team=$("editTeam").value.trim();
+  const b=bets[idx], old={market:b.market||"SPREAD",sport:normalizeSport(b.sport),kind:b.kind,away:b.away,home:b.home,team:b.team,line:Number(b.line),price:Number(b.price),units:Number(b.units),stake:b.stake===null||b.stake===undefined?null:Number(b.stake),kickoff:b.kickoff};
+  const sport=normalizeSport($("editSport").value), market=$("editMarket").value, competition=$("editCompetition").value.trim(), kind=$("editBetKind").value==="LIVE"?"LIVE":"PREGAME", away=$("editAway").value.trim(), home=$("editHome").value.trim(), team=$("editTeam").value.trim();
   const line=Number($("editLine").value), price=Number($("editPrice").value), units=Number($("editUnits").value), stake=$("editStake").value===""?null:Number($("editStake").value);
   const kickoffDate=new Date($("editKickoff").value);
   if(!away||!home||!team||!Number.isFinite(line)||!Number.isFinite(price)||!Number.isFinite(units)||Number.isNaN(kickoffDate.getTime())){alert("Please enter a valid game, side, line, price, units, and kickoff time.");return;}
   const kickoff=kickoffDate.toISOString();
-  const criticalChanged=old.sport!==sport||old.kind!==kind||old.away!==away||old.home!==home||old.team!==team||old.line!==line||old.price!==price||old.units!==units||old.stake!==stake||!sameKickoffMinute(old.kickoff,kickoff);
+  if(market==="TOTAL"&&(sport==="CFB"||!["OVER","UNDER"].includes(team.toUpperCase())||line<=0)){alert("Totals currently require a non-CFB sport, Over or Under, and a positive total.");return;}
+  const criticalChanged=old.market!==market||old.sport!==sport||old.kind!==kind||old.away!==away||old.home!==home||old.team!==team||old.line!==line||old.price!==price||old.units!==units||old.stake!==stake||!sameKickoffMinute(old.kickoff,kickoff);
   const identityChanged=old.sport!==sport||old.away!==away||old.home!==home||!sameKickoffMinute(old.kickoff,kickoff);
-  Object.assign(b,{sport,competition:competition||null,market:b.market||"SPREAD",kind,away,home,team,line,price,units,stake,kickoff,season:kickoffDate.getFullYear(),notes:$("editNotes").value.trim(),gameState:kind==="LIVE"?($("editGameState").value.trim()||b.gameState||"LIVE • edited"):null,scoreAtBet:kind==="LIVE"?($("editScoreAtBet").value.trim()||null):null,editedAt:new Date().toISOString()});
+  Object.assign(b,{sport,competition:competition||null,market,kind,away,home,team,line,price,units,stake,kickoff,season:kickoffDate.getFullYear(),notes:$("editNotes").value.trim(),gameState:kind==="LIVE"?($("editGameState").value.trim()||b.gameState||"LIVE • edited"):null,scoreAtBet:kind==="LIVE"?($("editScoreAtBet").value.trim()||null):null,editedAt:new Date().toISOString()});
   if(identityChanged){b.gameId=manualGameId(away,home,kickoff,sport);b.cfbdGameId=null;b.week=null;b.manualEntry=true;}
-  if(identityChanged||old.team!==team){b.edge=null;b.edgeScore=null;b.projectedLine=null;b.classification="EDITED";b.consensusLine=null;b.betmgmVsConsensus=null;b.matchedSystems=[];}
+  if(identityChanged||old.market!==market||old.team!==team){b.edge=null;b.edgeScore=null;b.projectedLine=null;b.classification="EDITED";b.consensusLine=null;b.betmgmVsConsensus=null;b.matchedSystems=[];}
   if(criticalChanged)clearBetGrade(b);
   bets[idx]=b; saveBets(bets);
   $("betCheckStatus").textContent=criticalChanged
@@ -2905,10 +2917,12 @@ $("editBetForm").addEventListener("submit",e=>{
 $("betForm").addEventListener("submit",e=>{
   e.preventDefault(); if(!currentBetGame) return;
   const g=currentBetGame,bets=getBets();
+  if(["CBB","NFL","NBA"].includes(currentBetSport)?!marketUsable(g,currentBetSport==="CBB"?cbbPayload:proMarketState(currentBetSport).payload):currentBetKind==="LIVE"?!integrity.freshness(livePayload,g):isPregameLocked(g)){alert("Quote expired or unavailable. Refresh before recording a board pick, or use Manual Bet for an actual ticket.");return;}
   const team=$("betTeam").value, stake=$("betStake").value===""?null:Number($("betStake").value);
   if(["CBB","NFL","NBA"].includes(currentBetSport)){
     const marketValue=teamNamesMatch(team,g.recommendedTeam)?Number(g.marketValue||0):-Number(g.marketValue||0);
     const line=Number($("betLine").value), price=Number($("betPrice").value), units=Number($("betUnits").value);
+    if(!integrity.number($("betLine").value)||!integrity.number($("betPrice").value)||Math.abs(price)<100||!Number.isFinite(units)||units<=0){alert("Enter valid line, price, and units.");return;}
     bets.unshift({id:makeBetId(),sport:currentBetSport,market:"SPREAD",kind:"PREGAME",result:"PENDING",manualEntry:false,createdAt:new Date().toISOString(),gameId:g.id,cfbdGameId:null,season:new Date(g.kickoff).getFullYear(),week:null,kickoff:g.kickoff,away:g.away,home:g.home,team,line,price,units,stake,edge:marketValue,projectedLine:null,classification:Number(Math.abs(marketValue))>=1?"MARKET_VALUE":"TRACK_ONLY",consensusLine:teamNamesMatch(team,g.recommendedTeam)?g.consensusLine:(g.consensusLine===null||g.consensusLine===undefined?null:-Number(g.consensusLine)),betmgmVsConsensus:marketValue,matchedSystems:["MARKET_CONSENSUS"],notes:$("betNotes").value.trim()});
   }else if(currentBetKind==="LIVE"){
     const lm=g.liveModel||{};
@@ -2919,7 +2933,8 @@ $("betForm").addEventListener("submit",e=>{
   }else{
     bets.unshift({id:makeBetId(),sport:"CFB",market:"SPREAD",kind:"PREGAME",result:"PENDING",createdAt:new Date().toISOString(),gameId:g.id,cfbdGameId:g.cfbdGameId??null,season:g.season??null,week:g.week??null,kickoff:g.kickoff,away:g.away,home:g.home,team,line:Number($("betLine").value),price:Number($("betPrice").value),units:Number($("betUnits").value),stake,edge:Number(g.edge),edgeScore:Number(g.edgeScore),projectedLine:Number(g.projectedLine),classification:g.classification,consensusLine:g.marketConsensus?.consensusLine??null,betmgmVsConsensus:g.marketConsensus?.betmgmVsConsensus??null,matchedSystems:g.matchedSystems||[],notes:$("betNotes").value.trim()});
   }
-  saveBets(bets); $("betDialog").close();
+  if(["CBB","NFL","NBA"].includes(currentBetSport)){const b=bets[0];b.marketObservedAt=g.betmgmLastUpdate??null;b.modelKind=Number(b.line)===Number(g.betmgmLine)&&Number(b.price)===Number(g.betmgmPrice)&&integrity.sameTeam(b.team,g.recommendedTeam)?"MARKET_ONLY":"MANUAL_TICKET";b.modelVersion=(currentBetSport==="CBB"?cbbPayload:proMarketState(currentBetSport).payload)?.modelVersion??null;}
+  integrity.capture(bets[0]);saveBets(bets); $("betDialog").close();
 });
 
 function openSettings(){
@@ -3151,7 +3166,7 @@ $("clearBetsBtn").addEventListener("click",async()=>{if(confirm(cloudUser?"Clear
 
 function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}
 
-if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=100b2").catch(()=>{}));}
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=110b4").catch(()=>{}));}
 (async()=>{
   renderLiveBets();
   renderBetMgmPerformance();
