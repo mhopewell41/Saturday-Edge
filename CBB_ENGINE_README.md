@@ -1,3 +1,14 @@
+# EdgeHope 1.2.0 beta.4 — full CBB slate and coverage audit
+
+- Main board joins the current independent slate and the market feed, retaining unmatched schedule rows, complete market comparisons and limited market rows. Both team names and tip must match uniquely in both directions. Ambiguous rows remain separate and never combine a market price with an unverified projection.
+- Today (Eastern) is the default date filter; Tomorrow and All upcoming plus team/alias search are available. Coverage counts describe the entire upcoming union, not the filtered screen or every game on BetMGM. Stale independent snapshots cannot create current model-only rows. Already-started games are excluded from the pregame slate.
+- Added explicit aliases for VCU, Little Rock, Morehead State, UT Martin, SIU Edwardsville and St. Bonaventure. All nine screenshot games resolved from the published December 30 snapshot; no exhaustive alias coverage claimed.
+- A backward-compatible opt-in `coverage=1&hours=72` market request returns supplemental coverageRows and provider-window counts, while the old request still returns the prior comparison-only response. Retain events missing BetMGM, valid spreads/prices, or peer consensus; show only real available quotes read-only and no fabricated point or price. Market-only missing rows without precise provider evidence show “reason unknown.” Older endpoints without the supplemental data still work with the independent union. No additional odds API requests per refresh.
+- Supabase function source: `supabase/functions/edgehope-cbb/index.ts`. Deployment retains its existing JWT setting. No schema or secret changes. Model math, daily workflow and personal ledger unchanged.
+- 47 automated tests passed, including coverage union, filters, alias guards, real app DOM stub and mocked edge endpoint. Full browser validation remains pending.
+
+---
+
 # EdgeHope 1.2.0 beta.3 — automatic prospective tracking
 
 ## Activate

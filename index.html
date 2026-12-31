@@ -7,7 +7,7 @@
   <title>EdgeHope</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=120b3" />
+  <link rel="stylesheet" href="styles.css?v=120b4" />
 </head>
 <body>
   <div class="app-shell">
@@ -27,7 +27,7 @@
 
     <section class="hero">
       <div>
-        <div class="eyebrow">EDGEHOPE • APP v1.2.0-beta.3 • CFB MODEL v0.5 • QUALIFIED PLAY v0.1 • NFL + CBB + NBA MARKET LABS • BETMGM VALIDATED IMPORT</div>
+        <div class="eyebrow">EDGEHOPE • APP v1.2.0-beta.4 • CFB MODEL v0.5 • QUALIFIED PLAY v0.1 • NFL + CBB + NBA MARKET LABS • BETMGM VALIDATED IMPORT</div>
         <h2>Find the number.<br><span>Keep the receipts.</span></h2>
         <p id="statusText">Loading the live board…</p>
       </div>
@@ -305,7 +305,7 @@
         </div>
 
         <div class="cbb-summary-grid">
-          <article class="cbb-summary-card"><span>Games with BetMGM</span><strong id="cbbCount">0</strong></article>
+          <article class="cbb-summary-card"><span>Market comparisons</span><strong id="cbbCount">0</strong></article>
           <article class="cbb-summary-card value"><span>1+ pt spread advantage</span><strong id="cbbValueCount">0</strong></article>
           <article class="cbb-summary-card watch"><span>½-pt spread advantage</span><strong id="cbbWatchCount">0</strong></article>
           <article class="cbb-summary-card"><span>Odds credits</span><strong id="cbbCredits">—</strong></article>
@@ -338,8 +338,17 @@
           <p>Source: CollegeBasketballData.com. No odds used to fit projections. No actionable confidence tiers until prospective validation.</p>
         </section>
         <div id="cbbValidation" class="cbb-guardrail">Prospective market receipts appear here, separately from model research receipts.</div>
+        <section class="cbb-rule" aria-label="CBB full slate coverage">
+          <strong>Full CBB slate • Coverage audit</strong>
+          <p id="cbbCoverageAudit">Waiting for feeds.</p>
+          <div class="cbb-filter-row">
+            <label>Slate <select id="cbbDateFilter"><option value="today" selected>Today (ET)</option><option value="tomorrow">Tomorrow (ET)</option><option value="all">All upcoming</option></select></label>
+            <label>Find a team <input id="cbbTeamSearch" type="search" placeholder="Search team or alias" autocomplete="off"></label>
+          </div>
+          <p id="cbbCoverageSummary" aria-live="polite"></p>
+        </section>
         <div id="cbbBoard" class="cbb-board"></div>
-        <div id="cbbEmpty" class="empty">No college-basketball spreads are available right now.</div>
+        <div id="cbbEmpty" class="empty">No upcoming games match this date or search. Try All upcoming or clear the search.</div>
       </section>
     </section>
 
@@ -835,9 +844,10 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="integrity.js?v=120b3"></script>
-  <script src="cbb-model.js?v=120b3"></script>
-  <script src="cbb-research.js?v=120b3"></script>
-  <script src="app.js?v=120b3"></script>
+  <script src="integrity.js?v=120b4"></script>
+  <script src="cbb-model.js?v=120b4"></script>
+  <script src="cbb-coverage.js?v=120b4"></script>
+  <script src="cbb-research.js?v=120b4"></script>
+  <script src="app.js?v=120b4"></script>
 </body>
 </html>

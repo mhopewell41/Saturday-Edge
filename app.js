@@ -558,18 +558,36 @@ function cbbSignalClass(g,payload){
   if(v>=0.5) return "watch";
   return "neutral";
 }
+let cbbDisplayRows=[];
+function cbbLimitedQuotes(g){
+ const quotes=Array.isArray(g.betmgmQuotes)?g.betmgmQuotes.filter(q=>q&&[g.away,g.home].includes(q.team)&&integrity.number(q.line)&&integrity.number(q.price)&&Math.abs(Number(q.price))>=100):[];
+ return quotes.length?quotes.map(q=>escapeHtml(q.team)+" "+fmtLine(q.line)+" ("+fmtPrice(q.price)+")").join(" • ")+(integrity.freshness(cbbPayload,g)?" • un-compared quote":" • stale/unverified quote"):"No BetMGM spread available in this feed.";
+}
+function cbbLimitedCard(g){
+ const reason=globalThis.EdgeCbbCoverage?.reason(g)||"No verified market comparison.";
+ return `<article class="cbb-game-card neutral"><div class="cbb-matchup"><div class="cbb-time">${fmtTime(g.kickoff)} • slate ${integrity.easternDay(g.kickoff)}</div><h3>${escapeHtml(g.away)} <span>@</span> ${escapeHtml(g.home)}</h3><div class="cbb-side">${g.coverageType==="model"?"Independent schedule":"Limited market data"}</div></div><div class="cbb-rule">${cbbLimitedQuotes(g)}</div><div class="cbb-signal neutral">${g.hasProjection?"MODEL AVAILABLE":"SCHEDULE ONLY"}</div><p class="cbb-note">${escapeHtml(reason)}</p>${settings.mode==="live"?(globalThis.EdgeCbbResearch?.card(g,false)||""):""}<div class="card-actions"><button class="small-btn" onclick="openCbbWhy('${escapeHtml(g.id)}')">WHY?</button><button class="small-btn mgm" onclick="openBetMgm()">↗ BetMGM</button><button class="small-btn locked" disabled>No verified comparison</button></div></article>`;
+}
 function renderCbb(){
   const board=$("cbbBoard"), empty=$("cbbEmpty");
   if(!board) return;
-  const rows=Array.isArray(cbbGames)?cbbGames:[];
-  $("cbbCount").textContent=rows.length;
-  $("cbbNavCount").textContent=rows.length;
-  $("cbbValueCount").textContent=rows.filter(g=>marketUsable(g,cbbPayload)&&Number(g.marketValue)>=1).length;
-  $("cbbWatchCount").textContent=rows.filter(g=>marketUsable(g,cbbPayload)&&Number(g.marketValue)>=0.5&&Number(g.marketValue)<1).length;
+  const market=Array.isArray(cbbGames)?cbbGames:[];
+  const limited=Array.isArray(cbbPayload?.coverageRows)?cbbPayload.coverageRows:[];
+  const C=globalThis.EdgeCbbCoverage;
+  const coverage=settings.mode==="live"&&C&&globalThis.EdgeCbbResearch?globalThis.EdgeCbbResearch.coverage(market,limited):C?C.build(market,limited,null):{rows:market.map(g=>({...g,coverageType:"market"})),counts:{total:market.length,compared:market.length,limited:0,modelOnly:0,projected:0,linked:0,ambiguous:0},fresh:false};
+  cbbDisplayRows=coverage.rows;
+  const rows=C?C.filter(cbbDisplayRows,$("cbbDateFilter")?.value||"all",$("cbbTeamSearch")?.value||""):cbbDisplayRows;
+  $("cbbCount").textContent=coverage.counts.compared;
+  $("cbbNavCount").textContent=coverage.counts.total;
+  $("cbbValueCount").textContent=market.filter(g=>marketUsable(g,cbbPayload)&&Number(g.marketValue)>=1).length;
+  $("cbbWatchCount").textContent=market.filter(g=>marketUsable(g,cbbPayload)&&Number(g.marketValue)>=0.5&&Number(g.marketValue)<1).length;
   $("cbbCredits").textContent=cbbPayload?.oddsApiUsage?.remaining ?? "—";
+  const audit=$("cbbCoverageAudit"),summary=$("cbbCoverageSummary");
+  if(summary)summary.textContent=`${rows.length} shown / ${coverage.counts.total} available upcoming games across both feeds`;
+  if(audit)audit.textContent=`All upcoming • ${coverage.counts.compared} market comparisons • ${coverage.counts.limited} limited market rows • ${coverage.counts.modelOnly} independent-only rows • ${coverage.counts.projected} usable model projections • ${coverage.counts.linked} linked to market rows`+(coverage.counts.ambiguous?` • ${coverage.counts.ambiguous} ambiguous rows shown separately`:"")+(coverage.fresh?"":" • Independent forecast feed unavailable/stale")+(cbbPayload?.coverage?.version===1?` • Market feed: ${Number(cbbPayload.coverage.received)||0} events received, ${Number(cbbPayload.coverage.outsideWindow)||0} outside requested window, ${Number(cbbPayload.coverage.invalidEvent)||0} invalid`:" • Market coverage details unavailable from current endpoint");
   if(!rows.length){board.innerHTML="";empty.classList.remove("hidden");return;}
   empty.classList.add("hidden");
   board.innerHTML=rows.map(g=>{
+    if(g.coverageType!=="market")return cbbLimitedCard(g);
     const cls=cbbSignalClass(g,cbbPayload), value=Number(g.marketValue||0);
     const signal=!marketUsable(g,cbbPayload)?"STALE / UNVERIFIED — TRACK ONLY":value>=1?"SPREAD ADVANTAGE":value>=0.5?"WATCH":"MARKET NEUTRAL";
     const books=Number(g.consensusBookCount||0);
@@ -604,7 +622,8 @@ async function loadCbbGames(){
     }else{
       const endpoint=settings.cbbEndpoint||CBB_ENDPOINT;
       if(!endpoint) throw new Error("Add the CBB Edge Function URL in Settings.");
-      const r=await feed.request(endpoint,{headers:{Accept:"application/json"},cache:"no-store"});
+      const coverageUrl=new URL(endpoint,location.href);coverageUrl.searchParams.set("coverage","1");coverageUrl.searchParams.set("hours","72");
+      const r=await feed.request(coverageUrl.href,{headers:{Accept:"application/json"},cache:"no-store"});
       const payload=await r.json().catch(()=>({}));
       if(!r.ok||payload.error) throw new Error(payload.error||`CBB request failed (${r.status}).`);
       cbbPayload=payload;
@@ -616,14 +635,19 @@ async function loadCbbGames(){
     if(modelLoad){await modelLoad;renderCbb();}
   }catch(err){
     cbbGames=[]; cbbPayload=null; renderCbb();renderBets();
-    cbbStatusText=`⚠ CBB Lab unavailable: ${err.message||err}`;
+    cbbStatusText=`⚠ Market feed unavailable; independent slate may still be available: ${err.message||err}`;
     if(status) status.textContent=cbbStatusText;
-    if(modelLoad)await modelLoad;
+    if(modelLoad){await modelLoad;renderCbb();}
   }
 }
 
 function openCbbWhy(id){
-  const g=cbbGames.find(x=>String(x.id)===String(id)); if(!g) return;
+  const g=cbbDisplayRows.find(x=>String(x.id)===String(id)); if(!g) return;
+  if(g.coverageType!=="market"){
+    $("dialogTitle").textContent=`${g.away} @ ${g.home}`;
+    $("dialogBody").innerHTML=`${settings.mode==="live"?(globalThis.EdgeCbbResearch?.why(g,false)||""):""}<div class="pick5-why-block caution"><span>MARKET COVERAGE</span><p>${escapeHtml(globalThis.EdgeCbbCoverage?.reason(g)||"No verified market comparison.")}</p><p>${cbbLimitedQuotes(g)}</p><p>No sportsbook comparison or price advantage is inferred.</p></div>`;
+    $("gameDialog").showModal();return;
+  }
   const copy=marketUsable(g,cbbPayload)?proWhyCopy("CBB",g):{why:"The source quote is missing, expired or outside the pregame window.",caution:"Do not treat the displayed historical number as a current price.",verdict:"TRACK ONLY"};
   const value=Number((g.lineAdvantage ?? g.marketValue) || 0);
   $("dialogTitle").textContent=`${g.away} @ ${g.home}`;
@@ -3171,8 +3195,9 @@ $("clearBetsBtn").addEventListener("click",async()=>{if(confirm(cloudUser?"Clear
 
 function escapeHtml(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}
 
-globalThis.EdgeCbbResearch?.bind(()=>cbbGames,renderCbb);
-if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=120b3").catch(()=>{}));}
+globalThis.EdgeCbbResearch?.bind(()=>cbbDisplayRows,renderCbb);
+$("cbbDateFilter")?.addEventListener("change",renderCbb);$("cbbTeamSearch")?.addEventListener("input",renderCbb);
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js?v=120b4").catch(()=>{}));}
 (async()=>{
   renderLiveBets();
   renderBetMgmPerformance();

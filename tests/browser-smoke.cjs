@@ -16,13 +16,13 @@ await page.route('https://**/*',async route=>{
  return route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:{generatedAt:stamp(),games:[]}});
 });
 await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>document.getElementById('statusText').textContent.includes('Live board'));
-await page.locator('#cbbViewBtn').click();await page.locator('#cbbBoard .cbb-game-card').waitFor();await page.waitForFunction(()=>document.getElementById('cbbBoard').textContent.includes('74.9'));
+await page.locator('#cbbViewBtn').click();await page.locator('#cbbDateFilter').selectOption('all');await page.locator('#cbbBoard .cbb-game-card').waitFor();await page.waitForFunction(()=>document.getElementById('cbbBoard').textContent.includes('74.9'));
 await page.locator('#cbbBoard').getByText('WHY?',{exact:true}).click();await page.locator('#gameDialog').waitFor();const body=await page.locator('#dialogBody').textContent();assert(body.indexOf('WHY THE MODEL PROJECTS THIS SCORE')<body.indexOf('MARKET ANALYSIS'));assert.match(body,/74.9/);assert.match(body,/Model evidence/);await page.locator('#gameDialog').evaluate(d=>d.close());
 await page.locator('#cbbBoard .bet').click();await page.locator('#betForm').evaluate(f=>f.requestSubmit());await page.waitForFunction(()=>!document.getElementById('betDialog').open);
 const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem('se-bets')));assert.equal(stored[0].originalReceipt.line,3.5);assert.equal(stored[0].originalReceipt.modelKind,'MARKET_ONLY');
 line=5.5;await page.locator('#cbbRefreshBtn').click();await page.waitForFunction(()=>document.getElementById('cbbBoard').textContent.includes('+5.5'));assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('se-bets'))[0].originalReceipt.line),3.5);
 assert.match(await page.locator('#betsTableWrap').textContent(),/Latest \+5\.5/);
-cbbStatus=410;await page.locator('#cbbRefreshBtn').click();await page.waitForFunction(()=>document.getElementById('cbbStatus').textContent.includes('410'));assert.equal(await page.locator('#cbbBoard .cbb-game-card').count(),0);const before=cbbCalls;await page.locator('#cbbRefreshBtn').click();await page.waitForTimeout(100);assert.equal(cbbCalls,before);
+cbbStatus=410;await page.locator('#cbbRefreshBtn').click();await page.waitForFunction(()=>document.getElementById('cbbStatus').textContent.includes('410'));assert.match(await page.locator('#cbbBoard').textContent(),/Independent schedule/);const before=cbbCalls;await page.locator('#cbbRefreshBtn').click();await page.waitForTimeout(100);assert.equal(cbbCalls,before);
 assert.deepEqual(errors,[]);console.log('Browser smoke passed: launch, CBB alias, independent WHY, receipt capture, changed quote, 410, no retry, no uncaught errors.');
 }finally{await browser.close();server.close()}
 })().catch(e=>{console.error(e);process.exit(1)})

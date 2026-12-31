@@ -13,7 +13,18 @@ async function load(force=false){
  if(loading)return loading;if(!force&&Date.now()-lastAttempt<5*60000)return;lastAttempt=Date.now();
  loading=(async()=>{try{const r=await fetch(URL_DATA,{cache:"no-store"});if(!r.ok)throw Error("Daily ratings have not been activated (HTTP "+r.status+").");setSnapshot(await r.json(),"Daily feed");}catch(e){error=String(e.message||e);renderSummary();}finally{loading=null}})();return loading;
 }
-function result(g){return M.match(snapshot,g)}
+function result(g){
+ if(g.modelLinkAmbiguous)return {state:"AMBIGUOUS"};
+ if(g.modelId){
+  const now=Date.now();if(!snapshot||now-Date.parse(snapshot.generatedAt)>M.MAX_AGE||Date.parse(snapshot.generatedAt)>now+60000||Date.parse(g.kickoff)<=now+5*60000)return {state:"UNAVAILABLE"};
+  const hits=snapshot.forecasts.filter(f=>f.id===g.modelId&&Date.parse(f.tip)>now+5*60000&&Math.abs(Date.parse(f.tip)-Date.parse(g.kickoff))<=90*60000&&M.compatible(f.awayName,g.away)&&M.compatible(f.homeName,g.home));
+  if(hits.length!==1)return {state:hits.length?"AMBIGUOUS":"UNMATCHED"};
+  return hits[0].projection?{state:"RESEARCH",forecast:hits[0]}:{state:"INSUFFICIENT"};
+ }
+ if(g.coverageType)return {state:!snapshot||Date.now()-Date.parse(snapshot.generatedAt)>M.MAX_AGE||Date.parse(snapshot.generatedAt)>Date.now()+60000||Date.parse(g.kickoff)<=Date.now()+5*60000?"UNAVAILABLE":"UNMATCHED"};
+ return M.match(snapshot,g);
+}
+function coverage(market,limited){return root.EdgeCbbCoverage.build(market,limited,snapshot);}
 function renderAutomatic(){
  const r=origin==="Daily feed"?snapshot?.research:null;
  const count=v=>Number.isInteger(v)&&v>=0;
@@ -73,5 +84,5 @@ function bind(getGames,rerender){
  if(exportBtn)exportBtn.addEventListener("click",()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(get(),null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=u;a.download="edgehope-cbb-research-receipts.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)});
  document.addEventListener("click",e=>{const rec=e.target.closest?.("[data-research-record]"),slate=e.target.closest?.("[data-research-slate]"),gr=e.target.closest?.("[data-research-grade]");if(rec){const g=getGames().find(x=>String(x.id)===rec.dataset.researchRecord);if(g)alert(record(g))}if(slate){const f=snapshot?.forecasts.find(x=>String(x.id)===slate.dataset.researchSlate);if(f)alert(recordForecast(f))}if(gr)grade(gr.dataset.researchGrade)});renderSummary();
 }
-root.EdgeCbbResearch={load,card,why,bind,renderSummary};
+root.EdgeCbbResearch={load,card,why,bind,renderSummary,coverage};
 })(globalThis);

@@ -84,6 +84,37 @@ const TEAM_ALIASES=new Map([
   ["duke blue devils","duke"],
   ["georgia tech","georgia tech"],
   ["georgia tech yellow jackets","georgia tech"],
+  ["vcu", "vcu"],
+  ["vcu rams", "vcu"],
+  ["va commonwealth", "vcu"],
+  ["va commonwealth rams", "vcu"],
+  ["virginia commonwealth", "vcu"],
+  ["virginia commonwealth rams", "vcu"],
+  ["little rock", "little rock"],
+  ["little rock trojans", "little rock"],
+  ["arkansas lr", "little rock"],
+  ["arkansas little rock", "little rock"],
+  ["arkansas little rock trojans", "little rock"],
+  ["ualr", "little rock"],
+  ["morehead state", "morehead state"],
+  ["morehead state eagles", "morehead state"],
+  ["morehead st", "morehead state"],
+  ["morehead st eagles", "morehead state"],
+  ["ut martin", "ut martin"],
+  ["ut martin skyhawks", "ut martin"],
+  ["tenn martin", "ut martin"],
+  ["tenn martin skyhawks", "ut martin"],
+  ["tennessee martin", "ut martin"],
+  ["tennessee martin skyhawks", "ut martin"],
+  ["tennessee at martin", "ut martin"],
+  ["siu edwardsville", "siu edwardsville"],
+  ["siu edwardsville cougars", "siu edwardsville"],
+  ["southern illinois edwardsville", "siu edwardsville"],
+  ["southern illinois edwardsville cougars", "siu edwardsville"],
+  ["st bonaventure", "st bonaventure"],
+  ["st bonaventure bonnies", "st bonaventure"],
+  ["saint bonaventure", "st bonaventure"],
+  ["saint bonaventure bonnies", "st bonaventure"],
 ]);
 // Exact names or one-sided school + mascot prefix. Both sides and tip must match;
 // more than one candidate means no automatic match. No fuzzy substring guessing.
@@ -98,6 +129,12 @@ function match(snapshot,g,now=Date.now()){
   if(![f.projection.away,f.projection.home,f.projection.margin,f.projection.total].every(finite))return {state:"INVALID"};
   return {state:"RESEARCH",forecast:f};
 }
+function searchNames(g,query){
+ const q=name(query);if(!q)return true;
+ const labels=[g.away,g.home,g.modelAway,g.modelHome].filter(Boolean).map(name);
+ for(const label of [...labels]){const canonical=TEAM_ALIASES.get(label);if(canonical)for(const [alias,school] of TEAM_ALIASES)if(canonical===school)labels.push(alias);}
+ return q.split(" ").every(word=>labels.some(label=>label.includes(word)));
+}
 function marketDifference(f,g){const p=f.projection;let modelLine=null;if(compatible(g.recommendedTeam,g.home)&&!compatible(g.recommendedTeam,g.away))modelLine=-p.margin;else if(compatible(g.recommendedTeam,g.away)&&!compatible(g.recommendedTeam,g.home))modelLine=p.margin;return modelLine!==null&&finite(g.betmgmLine)?{modelLine:round(modelLine),edge:round(Number(g.betmgmLine)-modelLine)}:null;}
-return {VERSION,MAX_AGE,day,season,rawGames,fit,model,projected,backtest,build,match,marketDifference,compatible};
+return {VERSION,MAX_AGE,day,season,rawGames,fit,model,projected,backtest,build,match,marketDifference,compatible,searchNames};
 });
